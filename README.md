@@ -2,7 +2,7 @@
 
 ProxyToggle is a planned lightweight Windows 10/11 utility for controlling the existing per-user manual system proxy. The system tray is the primary interface, with an optional floating widget.
 
-The project has a development foundation. The Python package currently contains package markers.
+The Python package provides a proxy manager and a Windows adapter for the current user's default LAN manual proxy. The tray, widget, and CLI are planned.
 
 ## Windows development
 
