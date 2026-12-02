@@ -19,6 +19,7 @@ _PER_CONN_FLAGS_UI = 10
 _TYPE_PROXY = 0x02
 _TYPE_AUTO_PROXY_URL = 0x04
 _TYPE_AUTO_DETECT = 0x08
+_USER_SETTINGS = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings"
 
 
 class _OptionValue(ctypes.Union):
@@ -58,6 +59,23 @@ def _require_per_user_proxy() -> None:
         raise ProxyError("Windows proxy scope policy must allow per-user settings.")
 
 
+def _read_saved_proxy_flag() -> bool | None:
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _USER_SETTINGS) as key:
+            value, kind = winreg.QueryValueEx(key, "ProxyEnable")
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise ProxyError(
+            "Could not read the saved Windows manual proxy flag."
+        ) from error
+    if kind != winreg.REG_DWORD:
+        raise ProxyError("The saved Windows manual proxy flag has an unexpected type.")
+    return bool(value)
+
+
 class WinInetProxyAdapter:
     def __init__(self) -> None:
         if sys.platform != "win32":
@@ -90,7 +108,7 @@ class WinInetProxyAdapter:
 
     def read_state(self) -> ProxyState:
         _require_per_user_proxy()
-        flags, (server, bypass, pac_url) = self._read_flags_and_strings(
+        flags, (server, bypass, pac_url) = self._read_current_options(
             _PER_CONN_PROXY_SERVER, _PER_CONN_PROXY_BYPASS, _PER_CONN_AUTOCONFIG_URL
         )
         return ProxyState(
@@ -107,13 +125,13 @@ class WinInetProxyAdapter:
     def write_enabled(self, enabled: bool) -> None:
         _require_per_user_proxy()
         if enabled:
-            flags, (server,) = self._read_flags_and_strings(_PER_CONN_PROXY_SERVER)
+            flags, (server,) = self._read_current_options(_PER_CONN_PROXY_SERVER)
             if not server.strip():
                 raise ProxyError(
                     "Configure a manual proxy address in Windows before enabling it."
                 )
         else:
-            flags, _ = self._read_flags_and_strings()
+            flags, _ = self._read_current_options()
 
         options = (_Option * 1)()
         options[0].option = _PER_CONN_FLAGS
@@ -143,6 +161,26 @@ class WinInetProxyAdapter:
                 errors.append(f"Could not {action} (Windows error {code}).")
         if errors:
             raise ProxyError(" ".join(errors))
+
+    def _read_current_options(self, *string_options: int) -> tuple[int, list[str]]:
+        flags, strings = self._read_flags_and_strings(*string_options)
+        saved = _read_saved_proxy_flag()
+        if saved is None or saved == bool(flags & _TYPE_PROXY):
+            return flags, strings
+
+        # A long-running process may still have an older WinINet snapshot.
+        if not self._set(None, _OPTION_REFRESH, None, 0):
+            code = ctypes.get_last_error()
+            raise ProxyError(
+                f"Could not reload Windows proxy options (Windows error {code})."
+            )
+        flags, strings = self._read_flags_and_strings(*string_options)
+        saved = _read_saved_proxy_flag()
+        if saved is not None and saved != bool(flags & _TYPE_PROXY):
+            raise ProxyError(
+                "WinINet and the saved Windows manual proxy flag disagree."
+            )
+        return flags, strings
 
     def _read_flags_and_strings(self, *string_options: int) -> tuple[int, list[str]]:
         options = (_Option * (1 + len(string_options)))()

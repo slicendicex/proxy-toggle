@@ -84,15 +84,68 @@ def native(monkeypatch: pytest.MonkeyPatch) -> FakeWinInet:
 
     policy = SimpleNamespace(
         HKEY_LOCAL_MACHINE=object(),
+        HKEY_CURRENT_USER=object(),
         REG_DWORD=4,
         OpenKey=Mock(return_value=nullcontext(object())),
         QueryValueEx=Mock(return_value=(1, 4)),
     )
+
+    def query_registry(_key, name):
+        if name == "ProxyEnable":
+            raise FileNotFoundError
+        return policy.QueryValueEx.return_value
+
+    policy.QueryValueEx.side_effect = query_registry
     monkeypatch.setitem(sys.modules, "winreg", policy)
     monkeypatch.setattr(wininet.sys, "platform", "win32")
     monkeypatch.setattr(ctypes, "WinDLL", load, raising=False)
     monkeypatch.setattr(ctypes, "get_last_error", lambda: 5, raising=False)
     return fake
+
+
+def test_external_enable_refreshes_stale_wininet_without_a_proxy_write(
+    native: FakeWinInet,
+):
+    registry = sys.modules["winreg"]
+    saved_enabled = True
+    registry.QueryValueEx.side_effect = lambda _, name: (
+        int(saved_enabled) if name == "ProxyEnable" else 1,
+        4,
+    )
+    native.flags |= 0x02
+
+    def refresh(handle, option, pointer, size):
+        result = native.set(handle, option, pointer, size)
+        if option == 37 and result:
+            native.flags = (native.flags & ~0x02) | (0x02 if saved_enabled else 0)
+        return result
+
+    native.InternetSetOptionW.side_effect = refresh
+    manager = ProxyManager(wininet.WinInetProxyAdapter())
+    original = manager.read_state()
+    assert original.enabled
+
+    saved_enabled = False
+    native.flags &= ~0x02
+    assert not manager.read_state().enabled
+    native.InternetSetOptionW.assert_not_called()
+
+    saved_enabled = True
+    assert manager.read_state() == original
+    assert manager.read_state() == original
+    native.InternetSetOptionW.assert_called_once_with(None, 37, None, 0)
+    registry.OpenKey.assert_any_call(
+        registry.HKEY_CURRENT_USER,
+        r"Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+    )
+    assert not native.buffers
+
+
+def test_persistent_disagreement_blocks_mutation_after_one_refresh(native: FakeWinInet):
+    sys.modules["winreg"].QueryValueEx.side_effect = None
+    with pytest.raises(ProxyError, match="disagree"):
+        ProxyManager(wininet.WinInetProxyAdapter()).toggle()
+    native.InternetSetOptionW.assert_called_once_with(None, 37, None, 0)
 
 
 def test_manager_changes_only_the_manual_flag_in_default_lan_options(

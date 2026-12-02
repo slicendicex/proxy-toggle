@@ -2,7 +2,7 @@
 
 ProxyToggle is a planned lightweight Windows 10/11 utility for controlling the existing per-user manual system proxy. The system tray is the primary interface, with an optional floating widget.
 
-The Python package provides a proxy manager and a Windows adapter for the current user's default LAN manual proxy. The tray, widget, and CLI are planned.
+ProxyToggle runs in the Windows notification area. Hover over its icon to see the configured manual proxy state. Right-click and choose **Enable manual proxy**, **Disable manual proxy**, or **Exit**. Left-click and double-click leave the proxy setting unchanged. Windows may place the icon in the notification area overflow.
 
 ## Windows development
 
@@ -18,3 +18,9 @@ python -m venv .venv
 ```
 
 The build produces a Python source distribution and wheel in `dist/`.
+
+Run the tray from the development environment.
+
+```powershell
+& .\.venv\Scripts\python.exe -m proxy_toggle
+```
