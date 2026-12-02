@@ -293,3 +293,31 @@ def test_context_menu_dispatches_selection_and_releases_menu(choice):
     window._controller.toggle.assert_not_called()
     assert window._quit.call_count == (choice == tray._EXIT)
     window._destroy_menu.assert_called_once_with(123)
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32", reason="requires native Windows tray bindings"
+)
+@pytest.mark.parametrize("delete", [False, True])
+def test_context_menu_opens_exact_credential_action(delete):
+    dialog = Mock()
+    window = tray.TrayWindow(Mock(), credential_dialog=dialog)
+    window._controller.close()
+    window._window = 19
+    window._new_menu = Mock(return_value=123)
+    window._append = Mock(return_value=True)
+    window._foreground = Mock(return_value=True)
+    window._icon_rect = Mock(return_value=0)
+    choice = tray._DELETE_CREDENTIALS if delete else tray._SAVE_CREDENTIALS
+    window._popup = Mock(return_value=choice)
+    window._post = Mock(return_value=True)
+    window._notify = Mock(return_value=True)
+    window._destroy_menu = Mock(return_value=True)
+
+    window._show_menu()
+
+    labels = {call.args[2]: call.args[3] for call in window._append.call_args_list}
+    assert "Save or replace" in labels[tray._SAVE_CREDENTIALS]
+    assert "Delete" in labels[tray._DELETE_CREDENTIALS]
+    dialog.manage.assert_called_once_with(19, delete=delete)
+    window._destroy_menu.assert_called_once_with(123)

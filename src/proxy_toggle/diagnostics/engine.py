@@ -3,12 +3,14 @@
 import re
 from dataclasses import dataclass, field
 from enum import StrEnum
+from ipaddress import IPv6Address
 from math import isfinite
 from typing import Protocol
 from urllib.parse import SplitResult, urlsplit
 
 from proxy_toggle.core.proxy import ProxyError, ProxyState
-from proxy_toggle.diagnostics.auth import HopProtection, ProxyChallenge
+from proxy_toggle.diagnostics.auth import AuthenticationRequest
+from proxy_toggle.diagnostics.auth import ProxyAuthenticator as ProxyAuthenticator
 from proxy_toggle.diagnostics.probe import Endpoint, Outcome, ProbeResult, Target, probe
 
 
@@ -27,25 +29,23 @@ class RouteIssue(StrEnum):
     CONFIGURATION_UNAVAILABLE = "configuration unavailable"
     MANUAL_PROXY_DISABLED = "manual proxy disabled"
     PROXY_ENDPOINT_UNAVAILABLE = "proxy endpoint unavailable"
+    PROXY_ENDPOINT_CHANGED = "proxy endpoint changed"
 
 
 class ConfigurationReader(Protocol):
     def read_state(self) -> ProxyState: ...
 
 
-class ProxyAuthenticator(Protocol):
-    """Layer 04 extension point. Layer 03 never requests credentials."""
-
-    def authorization(
-        self, proxy: Endpoint, challenge: ProxyChallenge, *, protection: HopProtection
-    ) -> str | None:
-        """Return a sensitive value after transport policy approval, or decline."""
-        ...
-
-
 class Transport(Protocol):
     def __call__(
-        self, target: Target, proxy: Endpoint | None, timeout: float, *, read_ip: bool
+        self,
+        target: Target,
+        proxy: Endpoint | None,
+        timeout: float,
+        *,
+        read_ip: bool,
+        authentication: AuthenticationRequest | None = None,
+        authenticator: ProxyAuthenticator | None = None,
     ) -> ProbeResult: ...
 
 
@@ -57,6 +57,7 @@ class NetworkRequest:
     https_url: str = field(repr=False)
     timeout: float
     external_ip_url: str | None = field(default=None, repr=False)
+    authentication: AuthenticationRequest | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,20 +77,43 @@ class Report:
     route_issue: RouteIssue | None = None
     connectivity: ProbeResult | None = None
     external_ip: ProbeResult | None = None
+    external_ip_route_issue: RouteIssue | None = None
 
 
 class DiagnosticsEngine:
     def __init__(
-        self, reader: ConfigurationReader, transport: Transport = probe
+        self,
+        reader: ConfigurationReader,
+        transport: Transport = probe,
+        *,
+        authenticator: ProxyAuthenticator | None = None,
     ) -> None:
         self._reader = reader
         self._transport = transport
+        self._authenticator = authenticator
+
+    def manual_proxy_endpoint(self) -> Endpoint | None:
+        """Return the configured supported endpoint, even while disabled."""
+        return self._read_configuration()[1]
+
+    def _current_manual_route_issue(self, expected: Endpoint) -> RouteIssue | None:
+        configuration, proxy = self._read_configuration()
+        issue = _manual_route_issue(configuration)
+        if issue is None and proxy != expected:
+            return RouteIssue.PROXY_ENDPOINT_CHANGED
+        return issue
 
     def run(self, request: NetworkRequest | None = None) -> Report:
         target = ip_target = None
         if request is not None:
             if not isinstance(request.route, Route):
                 raise ValueError("Select an explicit diagnostic route.")
+            if request.authentication is not None and (
+                request.route is not Route.MANUAL_PROXY or self._authenticator is None
+            ):
+                raise ValueError(
+                    "Proxy authentication requires a manual route and authenticator."
+                )
             if not isfinite(request.timeout) or not 0 < request.timeout <= 30:
                 raise ValueError(
                     "Timeout must be greater than zero and at most 30 seconds."
@@ -108,10 +132,58 @@ class DiagnosticsEngine:
         else:
             proxy = None
 
-        connectivity = self._transport(target, proxy, request.timeout, read_ip=False)
+        primary_auth = ip_auth = None
+        if request.authentication is not None:
+            if proxy is None or proxy != request.authentication.proxy:
+                return Report(
+                    configuration,
+                    route=request.route,
+                    route_issue=RouteIssue.PROXY_ENDPOINT_CHANGED,
+                )
+            primary_auth, ip_auth = request.authentication._for_operation(
+                proxy,
+                external_ip=ip_target is not None,
+                is_current=lambda: self._current_manual_route_issue(proxy) is None,
+            )
+
+        if primary_auth is None:
+            connectivity = self._transport(
+                target, proxy, request.timeout, read_ip=False
+            )
+        else:
+            connectivity = self._transport(
+                target,
+                proxy,
+                request.timeout,
+                read_ip=False,
+                authentication=primary_auth,
+                authenticator=self._authenticator,
+            )
         ip_result = None
+        ip_issue = None
         if ip_target is not None and connectivity.https.outcome is Outcome.PASS:
-            ip_result = self._transport(ip_target, proxy, request.timeout, read_ip=True)
+            if proxy is not None:
+                ip_issue = self._current_manual_route_issue(proxy)
+            if ip_issue is not None:
+                return Report(
+                    configuration,
+                    route=request.route,
+                    connectivity=connectivity,
+                    external_ip_route_issue=ip_issue,
+                )
+            if ip_auth is None:
+                ip_result = self._transport(
+                    ip_target, proxy, request.timeout, read_ip=True
+                )
+            else:
+                ip_result = self._transport(
+                    ip_target,
+                    proxy,
+                    request.timeout,
+                    read_ip=True,
+                    authentication=ip_auth,
+                    authenticator=self._authenticator,
+                )
         return Report(
             configuration,
             route=request.route,
@@ -153,7 +225,9 @@ def _manual_route_issue(configuration: Configuration | None) -> RouteIssue | Non
     return None
 
 
-def _endpoint(url: SplitResult, default_port: int) -> Endpoint:
+def _endpoint(
+    url: SplitResult, default_port: int, *, tls_proxy: bool = False
+) -> Endpoint:
     host = url.hostname
     port = url.port
     if (
@@ -165,7 +239,10 @@ def _endpoint(url: SplitResult, default_port: int) -> Endpoint:
         or port == 0
     ):
         raise ValueError
-    return Endpoint(host, default_port if port is None else port)
+    if url.netloc.startswith("["):
+        # urlsplit also accepts IPvFuture, which the socket transport cannot use.
+        IPv6Address(host)
+    return Endpoint(host, default_port if port is None else port, tls_proxy=tls_proxy)
 
 
 def _clean_url(value: str) -> SplitResult:
@@ -209,8 +286,11 @@ def _manual_endpoint(server: str) -> Endpoint | None:
     address = entries[0]
     try:
         url = _clean_url(address if "://" in address else f"http://{address}")
-        if url.scheme == "http" and not (url.path or url.query or "?" in address):
-            return _endpoint(url, 80)
+        if url.scheme in ("http", "https") and not (
+            url.path or url.query or "?" in address
+        ):
+            tls_proxy = url.scheme == "https"
+            return _endpoint(url, 443 if tls_proxy else 80, tls_proxy=tls_proxy)
     except ValueError:
         pass
     return None

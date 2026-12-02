@@ -6,6 +6,7 @@ from ctypes import wintypes as w
 
 from proxy_toggle.core.proxy import ProxyManager
 from proxy_toggle.ui.tray import TrayController, TrayView
+from proxy_toggle.windows.credentials import CredentialDialog
 
 _TRAY_EVENT = 0x8001
 _WORK_DONE = 0x8002
@@ -16,6 +17,8 @@ _SYNC_MS = 3000
 _ENABLE = 1
 _DISABLE = 2
 _EXIT = 3
+_SAVE_CREDENTIALS = 4
+_DELETE_CREDENTIALS = 5
 _NAME = "ProxyToggle.Tray"
 _MUTEX = r"Local\ProxyToggle.Tray.861D3B78-0674-4414-B178-C15BA3F4D956"
 
@@ -82,7 +85,13 @@ def _check(result, operation):
 
 
 class TrayWindow:
-    def __init__(self, manager: ProxyManager) -> None:
+    def __init__(
+        self,
+        manager: ProxyManager,
+        *,
+        credential_dialog: CredentialDialog | None = None,
+    ) -> None:
+        self._credential_dialog = credential_dialog
         if sys.platform != "win32":
             raise RuntimeError("The notification area requires Windows.")
         user = ct.WinDLL("user32", use_last_error=True)
@@ -297,12 +306,21 @@ class TrayWindow:
         self._in_menu = True
         try:
             view = self._controller.view
-            for flags, item, text in (
+            items = [
                 (1, 0, view.tooltip),
                 (0, _ENABLE, "Enable manual proxy"),
                 (0, _DISABLE, "Disable manual proxy"),
-                (0, _EXIT, "Exit"),
-            ):
+            ]
+            dialog = self._credential_dialog
+            if dialog is not None:
+                items.extend(
+                    (
+                        (0, _SAVE_CREDENTIALS, "Save or replace proxy credentials…"),
+                        (0, _DELETE_CREDENTIALS, "Delete proxy credentials…"),
+                    )
+                )
+            items.append((0, _EXIT, "Exit"))
+            for flags, item, text in items:
                 _check(self._append(menu, flags, item, text), "AppendMenu")
             anchor = _IconIdentifier(
                 size=ct.sizeof(_IconIdentifier), window=self._window, id=1
@@ -321,6 +339,11 @@ class TrayWindow:
             self._notify(3, ct.byref(self._icon_data()))  # Return focus to the tray.
             if choice in (_ENABLE, _DISABLE):
                 self._controller.set_enabled(choice == _ENABLE)
+            elif dialog is not None and choice in (
+                _SAVE_CREDENTIALS,
+                _DELETE_CREDENTIALS,
+            ):
+                dialog.manage(self._window, delete=choice == _DELETE_CREDENTIALS)
             elif choice == _EXIT:
                 self._begin_shutdown(0)
         finally:
