@@ -1,0 +1,30 @@
+# Python caches, test output, and environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.venv/
+venv/
+
+# Build and packaging output
+build/
+dist/
+*.egg-info/
+
+# Local settings and diagnostics
+.env
+.env.*
+*.local.*
+local/
+logs/
+*.log
+
+# Local agent instructions and project documentation
+/.project-local/
+/AGENTS.md
+/CURRENT_STATE.md
+/docs/

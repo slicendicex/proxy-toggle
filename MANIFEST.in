@@ -1,0 +1,3 @@
+prune .project-local
+prune docs
+exclude AGENTS.md CURRENT_STATE.md
