@@ -9,7 +9,6 @@ from proxy_toggle.core.proxy import ProxyManager
 from proxy_toggle.ui.live_proxy import LiveProxyServices
 from proxy_toggle.ui.popup import TrayPopup
 from proxy_toggle.ui.preferences import local_preferences
-from proxy_toggle.ui.preview import PreviewServices
 from proxy_toggle.ui.session import GuiPreferences, GuiServices
 from proxy_toggle.ui.verification import VerificationOperations
 from proxy_toggle.ui.windows import HiddenRoot
@@ -151,6 +150,8 @@ def run_gui(*, preview: bool = False) -> bool:
         try:
             root.withdraw()
             if preview:
+                from proxy_toggle.ui.preview import PreviewServices
+
                 services = PreviewServices()
             else:
                 manager = ProxyManager(WinInetProxyAdapter())

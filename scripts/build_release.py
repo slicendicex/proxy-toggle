@@ -1,12 +1,16 @@
 """Build and verify the portable Windows release candidate."""
 
+import argparse
 import hashlib
+import marshal
 import struct
 import subprocess
 import sys
 import tomllib
 from importlib.metadata import distribution, version
 from pathlib import Path
+from urllib.request import urlopen
+from zipfile import ZipFile
 
 import pefile
 from PyInstaller.archive.readers import CArchiveReader
@@ -14,10 +18,22 @@ from PyInstaller.utils.win32 import versioninfo as vi
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "src/proxy_toggle/ui/assets"
+OPENSSL_SOURCE = (
+    "https://raw.githubusercontent.com/python/cpython-bin-deps/"
+    "ef8a8d56d8eb5285bef39a1c6c9887f48b9b9d58/amd64/"
+)
+OPENSSL_HASHES = {
+    "libcrypto-3.dll": "2e9c9fc7863e9eeb8bc5a75b6e149425fe89e55bd6215928daeedba495baa01a",
+    "libssl-3.dll": "bb341d208efc9bd568ee39200c7fe590057a4ffc08f1553978e11cd740e0caa9",
+}
 EXCLUDES = (
     "proxy_toggle.diagnostics.auth",
     "proxy_toggle.diagnostics.auth_retry",
     "proxy_toggle.windows.credentials",
+    "proxy_toggle.ui.preview",
+    "pyexpat",
+    "_zstd",
+    "compression.zstd",
 )
 
 
@@ -70,14 +86,35 @@ def version_resource(release):
 
 def inspect(exe, release):
     archive = CArchiveReader(str(exe))
-    modules = archive.open_embedded_archive("PYZ.pyz").toc
+    pyz = archive.open_embedded_archive("PYZ.pyz")
+    modules = pyz.toc
     assert set(EXCLUDES).isdisjoint(modules)
     assert "proxy_toggle.diagnostics.challenges" in modules
     for name in (*archive.toc, *modules):
         assert not any(
             item in name.lower()
-            for item in ("profile_hook", ".project-local", "agents.md")
+            for item in (
+                "profile_hook",
+                ".project-local",
+                "agents.md",
+                "direct_url.json",
+            )
         )
+        assert Path(name).stem.lower() not in {"pyexpat", "_zstd"}
+    for name, expected in OPENSSL_HASHES.items():
+        assert hashlib.sha256(archive.extract(name)).hexdigest() == expected
+    for name in ("python314.dll", "VCRUNTIME140.dll", "VCRUNTIME140_1.dll"):
+        assert archive.extract(name) == (Path(sys.base_prefix) / name).read_bytes()
+    forbidden = ["--preview-gui", ".project-local"]
+    for path in (ROOT, Path.home()):
+        forbidden.extend((str(path), path.as_posix()))
+    markers = tuple(value.lower().encode() for value in forbidden)
+    code = [(name, marshal.dumps(pyz.extract(name))) for name in modules]
+    code.append(("release_entry", archive.extract("release_entry")))
+    for name, data in code:
+        assert not any(marker in data.lower() for marker in markers), name
+    metadata = archive.extract(f"proxy_toggle-{release}.dist-info\\METADATA")
+    assert not any(marker in metadata.lower() for marker in markers)
     assert any(name.endswith("THIRD-PARTY-NOTICES.txt") for name in archive.toc)
     assert any(name.endswith("python314.dll") for name in archive.toc)
     with pefile.PE(exe) as pe:
@@ -94,12 +131,15 @@ def inspect(exe, release):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--distpath", type=Path, default=ROOT / "dist")
+    options = parser.parse_args()
     if (
         sys.platform != "win32"
         or struct.calcsize("P") != 8
-        or sys.version_info[:3] != (3, 14, 3)
+        or sys.version_info[:3] != (3, 14, 10)
     ):
-        raise SystemExit("Use native Windows x64 CPython 3.14.3.")
+        raise SystemExit("Use native Windows x64 CPython 3.14.10.")
     for pin in (ROOT / "packaging/requirements-build.txt").read_text().splitlines():
         name, expected = pin.split("==")
         if version(name) != expected:
@@ -109,10 +149,25 @@ def main():
         raise SystemExit("Install the current project in the build environment.")
 
     work = ROOT / "build/release"
-    dist = ROOT / "dist"
+    dist = options.distpath.resolve()
     work.mkdir(parents=True, exist_ok=True)
+    openssl = work / "openssl"
+    openssl.mkdir(exist_ok=True)
+    for name, expected in OPENSSL_HASHES.items():
+        path = openssl / name
+        if not path.exists():
+            with urlopen(OPENSSL_SOURCE + name, timeout=30) as response:
+                path.write_bytes(response.read())
+        if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+            raise SystemExit(f"OpenSSL checksum mismatch: {path}")
     resource = work / "version.txt"
     resource.write_text(str(version_resource(release)), encoding="utf-8")
+    metadata = work / "METADATA"
+    metadata.write_text(
+        f"Metadata-Version: 2.4\nName: proxy-toggle\nVersion: {release}\n"
+        "License-Expression: MIT\n\n",
+        encoding="utf-8",
+    )
     base = Path(sys.base_prefix)
     notices = work / "THIRD-PARTY-NOTICES.txt"
     sources = [
@@ -125,42 +180,38 @@ def main():
         dependency_license("packaging", "LICENSE.BSD"),
         dependency_license("packaging", "LICENSE.APACHE"),
         base / "LICENSE.txt",
-        base / "tcl/tk8.6/license.terms",
+        ROOT / "packaging/REDISTRIBUTION.md",
         *sorted((ROOT / "packaging/notices").glob("*.txt")),
     ]
-    notices.write_text(
-        "\n\n".join(
-            f"===== {source.parent.name}/{source.name} =====\n"
-            + source.read_text(encoding="utf-8-sig")
-            for source in sources
-        ),
-        encoding="utf-8",
-    )
+    sections = [
+        f"===== {source.parent.name}/{source.name} =====\n"
+        + source.read_text(encoding="utf-8-sig")
+        for source in sources
+    ]
+    for component in ("tcl", "tk"):
+        with ZipFile(base / "tcl" / f"lib{component}9.0.4.zip") as library:
+            license_text = library.read(f"{component}_library/license.terms").decode(
+                "utf-8"
+            )
+        sections.append(f"===== {component.upper()} 9.0.4 =====\n{license_text}")
+    notices.write_text("\n\n".join(sections), encoding="utf-8")
     args = [
         sys.executable,
-        "-m",
-        "PyInstaller",
-        "--noconfirm",
-        "--clean",
+        "-c",
+        "from PyInstaller.utils.cliutils.makespec import run; run()",
         "--windowed",
         "--onefile",
         "--noupx",
         "--name",
         "ProxyToggle",
-        "--workpath",
-        str(work / "work"),
         "--specpath",
         str(work),
-        "--distpath",
-        str(dist),
         "--version-file",
         str(resource),
         "--icon",
         str(ASSETS / "tray/dark/off.ico"),
         "--collect-data",
         "customtkinter",
-        "--copy-metadata",
-        "proxy-toggle",
     ]
     for component in ("png", "tray"):
         args += [
@@ -168,14 +219,50 @@ def main():
             f"{ASSETS / component}:proxy_toggle/ui/assets/{component}",
         ]
     args += ["--add-data", f"{notices}:proxy_toggle/ui/assets"]
+    for name in OPENSSL_HASHES:
+        args += ["--add-binary", f"{openssl / name}:."]
     for module in EXCLUDES:
         args += ["--exclude-module", module]
     subprocess.run(
-        [*args, str(ROOT / "src/proxy_toggle/__main__.py")], cwd=ROOT, check=True
+        [*args, str(ROOT / "src/proxy_toggle/release_entry.py")], cwd=ROOT, check=True
     )
-    exe = dist / "ProxyToggle.exe"
-    inspect(exe, release)
-    digest = hashlib.sha256(exe.read_bytes()).hexdigest()
+    spec = work / "ProxyToggle.spec"
+    generated = spec.read_text(encoding="utf-8")
+    before, marker, after = generated.partition("pyz = PYZ(a.pure)")
+    if not marker:
+        raise SystemExit("Unexpected PyInstaller spec layout.")
+    # PyInstaller's metadata scanner can add the entire installed dist-info.
+    # Runtime version lookup only needs the explicit METADATA entry.
+    data_filter = (
+        "a.datas = [item for item in a.datas if "
+        "not item[0].lower().endswith('direct_url.json') and "
+        f"not item[0].startswith('proxy_toggle-{release}.dist-info')]\n"
+        f"a.datas.append(({f'proxy_toggle-{release}.dist-info/METADATA'!r}, "
+        f"{str(metadata)!r}, 'DATA'))\n"
+    )
+    spec.write_text(before + data_filter + marker + after, encoding="utf-8")
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "PyInstaller",
+            "--noconfirm",
+            "--clean",
+            "--workpath",
+            str(work / "work"),
+            "--distpath",
+            str(work / "candidate"),
+            str(spec),
+        ],
+        cwd=ROOT,
+        check=True,
+    )
+    candidate = work / "candidate/ProxyToggle.exe"
+    inspect(candidate, release)
+    digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
+    dist.mkdir(parents=True, exist_ok=True)
+    exe = dist / candidate.name
+    candidate.replace(exe)
     exe.with_suffix(".exe.sha256").write_text(
         f"{digest}  {exe.name}\n", encoding="ascii"
     )

@@ -56,7 +56,7 @@ The application uses the configured proxy for every check and leaves Credential 
 
 ## Build the portable EXE
 
-Use an isolated environment created with native Windows x64 CPython 3.14.3.
+Use an isolated environment created with native Windows x64 CPython 3.14.10.
 
 ```powershell
 py -3.14-64 -m venv .venv
