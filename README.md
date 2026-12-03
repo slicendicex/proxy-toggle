@@ -1,79 +1,111 @@
 # ProxyToggle
 
-ProxyToggle is a lightweight Windows 10/11 tray utility for switching the existing per-user manual system proxy and checking whether that proxy responds. The first public release target is **v0.9.0 Public Beta**.
+**Simple control over your Windows proxy.**
 
-Click the tray icon with either mouse button to open the menu. Choose **Enable proxy** or **Disable proxy** to change the Windows manual proxy flag. Hover over the icon to see the proxy state and latest check. Windows may place the icon in the notification area overflow.
+A lightweight, portable Windows tray utility for enabling or disabling your existing manual system proxy and checking whether the proxy server responds.
 
-| Tray icon | Meaning |
-| --- | --- |
-| Gray minus | Manual proxy disabled |
-| Blue dot | Manual proxy enabled and no current result |
-| Green checkmark | Proxy reachable |
-| Amber exclamation mark | Configuration warning, unverified proxy certificate, or unexpected response |
-| Red cross | Proxy unreachable or check failed |
+[![Version](https://img.shields.io/badge/version-0.9.0-blue)](https://github.com/slicendicex/proxy-toggle/releases)
+![Status](https://img.shields.io/badge/status-public%20beta-orange)
+![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D4)
+[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-## Install and run
+**[Releases](https://github.com/slicendicex/proxy-toggle/releases)** · [Report an issue](https://github.com/slicendicex/proxy-toggle/issues)
 
-Download `ProxyToggle.exe` and `ProxyToggle.exe.sha256` from the approved [release](https://github.com/slicendicex/proxy-toggle/releases). Keep the EXE in a permanent folder on Windows 10 or 11 x64. The portable build includes the Python runtime.
+## Features
 
-In PowerShell, run `Get-FileHash .\ProxyToggle.exe -Algorithm SHA256` and compare the result with the first field in `ProxyToggle.exe.sha256`. Start the EXE and look in the notification area. Use **Exit** from the tray before replacing or moving it. If you enabled Windows startup, open Settings after moving the EXE and explicitly update the startup entry.
+- **Quick proxy toggle** — enable or disable the Windows manual proxy from the system tray.
+- **Live status** — see the current proxy state, including changes made outside ProxyToggle.
+- **Connection checks** — check proxy reachability, response time and the time of the last check.
+- **Optional automatic checks** — choose whether and how often to check the connection.
+- **Dark and light themes** — choose the appearance that suits you.
+- **Optional Windows startup** — launch ProxyToggle when you sign in.
+- **Portable** — a single Windows x64 executable with the Python runtime included.
 
-## Windows development
+## Screenshots
 
-Run these commands from the project root in PowerShell with native Python 3.14 or later.
+<table>
+  <thead>
+    <tr>
+      <th>Main menu</th>
+      <th>Settings</th>
+      <th>About</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center" valign="top"><img src="docs/screenshots/main-menu-dark.png" alt="ProxyToggle dark tray menu with proxy enabled and reachable" width="210"></td>
+      <td align="center" valign="top"><img src="docs/screenshots/settings-dark.png" alt="ProxyToggle appearance, diagnostics and startup settings" width="273"></td>
+      <td align="center" valign="top"><img src="docs/screenshots/about-dark.png" alt="ProxyToggle About dialog showing version 0.9.0, platform, license and project links" width="272"></td>
+    </tr>
+  </tbody>
+</table>
+
+Both dark and light themes are built in. The screenshots above show the dark theme.
+
+## Getting started
+
+The download instructions apply once the Public Beta is available on GitHub Releases.
+
+1. Download `ProxyToggle.exe` from [GitHub Releases](https://github.com/slicendicex/proxy-toggle/releases).
+2. Save the executable in a permanent folder and run it.
+3. Find the ProxyToggle icon in the Windows notification area (it may be in the overflow menu).
+4. Left-click or right-click the icon to open the menu, then select **Enable proxy** or **Disable proxy**.
+
+Configure your proxy address and port in Windows proxy settings first. ProxyToggle switches only the existing manual proxy flag, preserving the configured address, bypass rules, and automatic proxy settings.
+
+Use **Check connection** to verify that the configured proxy responds. Open **Settings** to change the theme, enable automatic checks or configure Windows startup. Automatic checks and startup are disabled by default.
+
+### Tray status indicators
+
+| Icon | Status | Meaning |
+| :---: | --- | --- |
+| <img src="docs/icons/off.svg" width="32" height="32" alt="Gray minus"> | **Off** | Manual proxy disabled |
+| <img src="docs/icons/enabled.svg" width="32" height="32" alt="Blue dot"> | **Not checked** | Manual proxy enabled; no current check result |
+| <img src="docs/icons/reachable.svg" width="32" height="32" alt="Green checkmark"> | **Reachable** | Proxy reachable |
+| <img src="docs/icons/warning.svg" width="32" height="32" alt="Amber exclamation mark"> | **Warning** | Configuration warning, unverified proxy certificate or unexpected response |
+| <img src="docs/icons/error.svg" width="32" height="32" alt="Red cross"> | **Unreachable / failed** | Proxy unreachable or check failed |
+
+Hover over the tray icon to see the current state and latest check.
+
+### Verify the download (optional)
+
+Download `ProxyToggle.exe.sha256` from the same release. From the folder containing the EXE, run:
 
 ```powershell
-python -m venv .venv
-& .\.venv\Scripts\python.exe -m pip install -e '.[dev]'
-& .\.venv\Scripts\python.exe -m pytest
-& .\.venv\Scripts\ruff.exe check src tests
-& .\.venv\Scripts\ruff.exe format --check src tests
-& .\.venv\Scripts\python.exe -m build
+Get-FileHash .\ProxyToggle.exe -Algorithm SHA256
 ```
 
-The build produces a Python source distribution and wheel in `dist/`.
+Compare the resulting hash with the first field in `ProxyToggle.exe.sha256`.
 
-Run the legacy native tray from the development environment.
+Use **Exit** from the tray before replacing or moving the executable. If Windows startup is enabled, open Settings after moving the file and explicitly update the startup entry.
 
-```powershell
-& .\.venv\Scripts\python.exe -m proxy_toggle
-```
+## How connection checks work
 
-Install the optional dependencies and run the CustomTkinter tray UI. Both tray clicks open the same menu. The GUI reads the Windows manual proxy state and changes it through the existing proxy manager when you choose **Enable proxy** or **Disable proxy**.
+ProxyToggle sends a credential-free `CONNECT example.com:443` request to the configured manual proxy. A successful CONNECT response or a valid HTTP 407 response with a proxy challenge indicates that the proxy is reachable. When the proxy endpoint uses HTTPS, its certificate is verified.
 
-```powershell
-& .\.venv\Scripts\python.exe -m pip install -e '.[gui]'
-& .\.venv\Scripts\python.exe -m proxy_toggle --gui
-```
+- **Response time:** time between sending CONNECT and receiving the complete proxy response headers.
+- **Last check:** local time when the current result was recorded.
 
-Use `--preview-gui` to exercise the sample UI with in-memory data.
+A green indicator confirms proxy reachability, not end-to-end internet connectivity. HTTP 407 means that the proxy responds but requires authentication. ProxyToggle does not test the origin server or authenticate other applications. See [HTTP 407 in RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.8).
 
-**Check connection** sends a credential-free `CONNECT example.com:443` request to the configured manual proxy. A successful CONNECT response or a valid HTTP 407 with a proxy challenge means the proxy is reachable. The check stops at the proxy response and verifies the proxy certificate when the endpoint uses HTTPS. **Response time** is the time from sending CONNECT to receiving the complete response headers. **Last check** shows the local time when the current result was recorded. [HTTP 407 definition](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.8)
+## Privacy and scope
 
-The application uses the configured proxy for every check and leaves Credential Manager entries untouched. Checks run on demand or after the selected interval when automatic checks are enabled. The Public Beta scope excludes credential management, authenticated diagnostics, direct fallback, external IP probes, and a local gateway.
+- No telemetry.
+- Connection checks run only on demand or when automatic checks are explicitly enabled.
+- Checks use the configured proxy without a direct connection fallback.
+- No proxy credentials are requested or sent by the release application; existing Windows Credential Manager entries are left untouched.
+- Theme and diagnostic preferences are stored locally under `%LOCALAPPDATA%\ProxyToggle`.
 
-**Settings** saves theme and diagnostic preferences under `%LOCALAPPDATA%\ProxyToggle`. Automatic checks and Windows startup are off by default. Startup registration is available from the portable EXE.
-
-## Build the portable EXE
-
-Use an isolated environment created with native Windows x64 CPython 3.14.10.
-
-```powershell
-py -3.14-64 -m venv .venv
-& .\.venv\Scripts\python.exe -m pip install -r packaging/requirements-build.txt
-& .\.venv\Scripts\python.exe -m pip install --no-build-isolation --no-deps -e .
-& .\.venv\Scripts\python.exe scripts/build_release.py
-```
-
-The script checks pinned inputs, builds the windowed one-file executable, checks its archive and version resources, and writes `dist/ProxyToggle.exe.sha256`. GitHub Actions runs checks and uploads build artifacts for review. Publication requires Layer 07 acceptance and explicit approval.
+ProxyToggle is not a VPN, a local proxy gateway or a centralized authentication service. It controls the Windows manual proxy setting; applications that ignore this setting may use a different network route.
 
 ## Public Beta limitations
 
-- ProxyToggle controls the Windows manual proxy flag. Applications that ignore that setting can use a different route.
-- Reachability checks report the proxy's CONNECT response. A 407 still counts as reachable. Checks do not test the origin or send credentials.
-- Clean Windows, Windows sign-in, physical mixed-DPI and a long-run memory plateau remain release verification items.
-- The executable is unsigned.
+Version 0.9.0 is the first public beta. The executable is unsigned, so Windows may show a security warning. Verification on clean Windows without an installed Python runtime, startup after Windows sign-in, physical mixed-DPI displays and long-running memory stability remains pending.
+
+Feedback and reproducible bug reports are welcome via [GitHub Issues](https://github.com/slicendicex/proxy-toggle/issues). When reporting a problem, include the Windows version, ProxyToggle version and steps to reproduce it. Do not include proxy credentials or other sensitive information.
 
 ## License
 
-ProxyToggle source is [MIT licensed](LICENSE). About opens bundled third-party notices offline. See [redistribution notes](packaging/REDISTRIBUTION.md) before publishing binaries.
+ProxyToggle source code is released under the [MIT License](LICENSE). Bundled third-party license notices are available offline from the About dialog. See [redistribution notes](packaging/REDISTRIBUTION.md) before distributing binaries.
+
+See the [changelog](CHANGELOG.md) for release history.

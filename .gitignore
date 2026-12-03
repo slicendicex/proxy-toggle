@@ -27,4 +27,16 @@ logs/
 /.project-local/
 /AGENTS.md
 /CURRENT_STATE.md
-/docs/
+/docs/*
+!/docs/icons/
+/docs/icons/*
+!/docs/icons/off.svg
+!/docs/icons/enabled.svg
+!/docs/icons/reachable.svg
+!/docs/icons/warning.svg
+!/docs/icons/error.svg
+!/docs/screenshots/
+/docs/screenshots/*
+!/docs/screenshots/main-menu-dark.png
+!/docs/screenshots/settings-dark.png
+!/docs/screenshots/about-dark.png
