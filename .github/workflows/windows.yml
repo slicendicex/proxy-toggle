@@ -1,0 +1,29 @@
+name: Windows checks and portable build
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14.3'
+          architecture: x64
+      - run: python -m pip install -r packaging/requirements-build.txt
+      - run: python -m pip install --no-build-isolation -e . pytest==9.2.0 ruff==0.17.6
+      - run: python -m pytest
+      - run: ruff check src tests scripts
+      - run: ruff format --check src tests scripts
+      - run: python scripts/build_release.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProxyToggle-windows-x64
+          path: |
+            dist/ProxyToggle.exe
+            dist/ProxyToggle.exe.sha256
+          if-no-files-found: error

@@ -4,10 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "proxy-toggle"
-version = "0.0.0"
+version = "0.9.0"
 description = "Local Windows system proxy utility"
 readme = "README.md"
 requires-python = ">=3.14"
+license = "MIT"
+license-files = ["LICENSE"]
+
+[project.urls]
+Source = "https://github.com/slicendicex/proxy-toggle"
+Issues = "https://github.com/slicendicex/proxy-toggle/issues"
+Releases = "https://github.com/slicendicex/proxy-toggle/releases"
 
 [project.optional-dependencies]
 dev = ["build>=1,<2", "pytest>=9,<10", "ruff>=0.14,<1"]
@@ -23,6 +30,7 @@ where = ["src"]
     "assets/png/*.png",
     "assets/tray/*/*.ico",
     "assets/tray/*/*.svg",
+    "assets/THIRD-PARTY-NOTICES.txt",
 ]
 
 [tool.pytest.ini_options]

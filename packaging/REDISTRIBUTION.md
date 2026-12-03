@@ -1,0 +1,5 @@
+# Windows binary redistribution
+
+ProxyToggle is MIT licensed. The About dialog in the EXE contains the bundled license texts for CustomTkinter, Darkdetect, Pillow and the codecs listed in its wheel notice, Lucide, packaging, CPython, Tcl/Tk, and the included runtime libraries. The build uses the unmodified PyInstaller bootloader under its bundling exception. [PyInstaller license](https://pyinstaller.org/en/stable/license.html)
+
+The redistributed Python runtime includes Microsoft Visual C++ runtime DLLs. Python's Windows binary license records separate Microsoft conditions, including protections for the distributable code in downstream terms. The project owner's MIT approval covers ProxyToggle source. Before binary publication the publisher must confirm redistribution eligibility and the applicable downstream terms for the bundled Microsoft runtime. [Python license](https://docs.python.org/3.14/license.html) · [Microsoft redistribution terms](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files?view=msvc-170)

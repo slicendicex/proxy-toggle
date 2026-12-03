@@ -1,17 +1,20 @@
 """Read proxy configuration and run explicitly authorized diagnostics."""
 
+from __future__ import annotations
+
 import re
 from dataclasses import dataclass, field
 from enum import StrEnum
 from ipaddress import IPv6Address
 from math import isfinite
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 from urllib.parse import SplitResult, urlsplit
 
 from proxy_toggle.core.proxy import ProxyError, ProxyState
-from proxy_toggle.diagnostics.auth import AuthenticationRequest
-from proxy_toggle.diagnostics.auth import ProxyAuthenticator as ProxyAuthenticator
 from proxy_toggle.diagnostics.probe import Endpoint, Outcome, ProbeResult, Target, probe
+
+if TYPE_CHECKING:
+    from proxy_toggle.diagnostics.auth import AuthenticationRequest, ProxyAuthenticator
 
 
 class Route(StrEnum):
@@ -294,3 +297,11 @@ def _manual_endpoint(server: str) -> Endpoint | None:
     except ValueError:
         pass
     return None
+
+
+def __getattr__(name):
+    if name == "ProxyAuthenticator":
+        from proxy_toggle.diagnostics.auth import ProxyAuthenticator
+
+        return ProxyAuthenticator
+    raise AttributeError(name)

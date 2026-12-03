@@ -23,7 +23,6 @@ from proxy_toggle.ui.design import (
     ROW_Y,
     RULE_Y,
     STATUS_COLORS,
-    VERSION,
     WIDTH,
     icon_path,
 )
@@ -191,8 +190,7 @@ class TrayPopup:
         self.canvas.configure(background=palette["surround"])
         self.host.wm_attributes("-transparentcolor", palette["surround"])
         self.title.configure(text="ProxyToggle", text_color=palette["fg"])
-        version_label = VERSION if self.preview else f"v{APP_VERSION}"
-        self.version.configure(text=version_label, text_color=palette["muted"])
+        self.version.configure(text=f"v{APP_VERSION}", text_color=palette["muted"])
         for rule in self.rules:
             rule.configure(bg_color=palette["border"])
         for index, (button, (key, label, icon)) in enumerate(
@@ -451,6 +449,7 @@ class TrayPopup:
         titles = {
             "settings": "Settings",
             "about": "About",
+            "licenses": "Third-party licenses",
             "windows_proxy": "Windows proxy settings",
         }
         self.detail = Panel(self, titles[name], 330)

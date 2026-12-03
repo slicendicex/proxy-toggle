@@ -1,12 +1,12 @@
 """Settings, About and supporting tray panels."""
 
+import os
 import tkinter as tk
 
 import customtkinter as ctk
 from PIL import Image
 
 from proxy_toggle.ui.design import (
-    ABOUT_VERSION,
     APP_VERSION,
     ASSETS,
     FONT,
@@ -337,6 +337,15 @@ def populate(panel, name, ui):
         settings(panel, ui)
     elif name == "about":
         about(panel, ui)
+    elif name == "licenses":
+        panel.heading("Third-party licenses")
+        notices = ctk.CTkTextbox(panel.frame, width=300, height=240, wrap="word")
+        notices.pack(padx=12, pady=8, fill="x")
+        notices.insert(
+            "1.0", (ASSETS / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8")
+        )
+        notices.configure(state="disabled")
+        panel.footer(("Close", lambda: ui.open_panel("about"), True))
     elif name == "windows_proxy":
         panel.heading("Windows proxy settings", "globe")
         panel.rule()
@@ -540,28 +549,45 @@ def about(panel, ui):
     title = panel.text("ProxyToggle", heading=True, center=True)
     panel.drag.bind(mark, title)
     panel.text(
-        f"Version {ABOUT_VERSION if ui.preview else APP_VERSION}",
+        f"Version v{APP_VERSION}",
         muted=True,
         center=True,
     )
     panel.text("Simple control over your Windows proxy.", center=True)
     panel.rule()
-    for label, text in (("Platform", "Windows x64"), ("Distribution", "Portable")):
+    for label, text in (
+        ("Platform", "Windows x64"),
+        ("Distribution", "Portable"),
+        ("License", "MIT"),
+    ):
         row = panel.row()
         panel.label(label, parent=row, muted=True).pack(side="left")
         panel.label(text, parent=row).pack(side="right")
     panel.rule()
-    for label, icon in (
-        ("Source code", "globe"),
-        ("Report an issue", "info"),
-        ("Releases", "info"),
-        ("Third-party licenses", "info"),
+    repository = "https://github.com/slicendicex/proxy-toggle"
+    feedback = panel.label("", muted=True)
+
+    def open_link(label, url):
+        if ui.preview:
+            feedback.configure(text=f"{label}: demo link.")
+        else:
+            try:
+                os.startfile(url)
+            except OSError:
+                feedback.configure(text="Could not open the browser.")
+        if feedback.cget("text"):
+            feedback.pack(padx=15, pady=2, before=separator)
+
+    for label, icon, url in (
+        ("Source code", "globe", repository),
+        ("Report an issue", "info", repository + "/issues"),
+        ("Releases", "info", repository + "/releases"),
     ):
         panel.button(
             label,
-            lambda name=label: feedback.configure(text=f"{name}: demo link."),
+            lambda name=label, target=url: open_link(name, target),
             icon=icon,
         )
-    feedback = panel.text("Demo links", muted=True)
-    panel.rule()
+    panel.button("Third-party licenses", lambda: ui.open_panel("licenses"), icon="info")
+    separator = panel.rule()
     panel.footer(("Close", ui.close_panel, True))

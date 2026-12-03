@@ -1,0 +1,9 @@
+ProxyToggle uses CustomTkinter (MIT), Darkdetect (BSD-3-Clause), Pillow
+(HPND and bundled codec notices), and Lucide icons (ISC and MIT; see the
+Lucide license). The Windows executable also bundles CPython, Tcl/Tk,
+OpenSSL, the Python distribution's Microsoft runtime DLLs, and the
+unmodified PyInstaller bootloader under its GPL bundling exception.
+
+The portable build appends the applicable license texts below.
+For development installs, see the dependency license files and the
+project's packaging/notices directory.

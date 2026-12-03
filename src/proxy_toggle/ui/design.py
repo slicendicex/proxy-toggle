@@ -59,8 +59,6 @@ STATUS_COLORS = {
         off="#a3a8b2",
     ),
 }
-VERSION = "v1.0"
-ABOUT_VERSION = "1.0.0"
 try:
     APP_VERSION = version("proxy-toggle")
 except PackageNotFoundError:

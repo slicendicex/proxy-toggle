@@ -1,7 +1,8 @@
 """Bounded DNS, TCP, and HTTPS probes with an explicit first hop."""
 
+from __future__ import annotations
+
 import io
-import re
 import socket
 import ssl
 from collections.abc import Callable
@@ -12,21 +13,18 @@ from ipaddress import ip_address
 from queue import Empty, Queue
 from threading import BoundedSemaphore, Thread
 from time import monotonic
+from typing import TYPE_CHECKING
 
-from proxy_toggle.diagnostics.auth import (
-    AuthenticationRequest,
-    HopProtection,
-    ProxyAuthenticator,
-    ProxyChallenge,
-    display_schemes,
-    parse_challenges,
-)
+from proxy_toggle.diagnostics.challenges import display_schemes, parse_challenges
 from proxy_toggle.diagnostics.http_response import (
     InvalidResponse,
     Response,
     read_response,
     read_small_body,
 )
+
+if TYPE_CHECKING:
+    from proxy_toggle.diagnostics.auth import AuthenticationRequest, ProxyAuthenticator
 
 type _SocketAddress = tuple[str, int] | tuple[str, int, int, int]
 type _AddressInfo = tuple[int, int, int, str, _SocketAddress]
@@ -130,7 +128,6 @@ class _Deadline:
 
 _resolver_slot = BoundedSemaphore(1)
 _tls_context_slot = BoundedSemaphore(1)
-_authorization_slot = BoundedSemaphore(1)
 
 
 def _bounded[T](
@@ -395,60 +392,6 @@ def _proxy_reply(
     )
 
 
-def _authorization_value(
-    authenticator: ProxyAuthenticator,
-    proxy: Endpoint,
-    challenge: ProxyChallenge,
-    protection: HopProtection,
-) -> str | None:
-    try:
-        return authenticator.authorization(proxy, challenge, protection=protection)
-    except Exception:
-        # Provider exceptions may contain sensitive data.
-        return None
-
-
-def _authenticated_connect(
-    connection: socket.socket,
-    authority: str,
-    deadline: _Deadline,
-    authenticator: ProxyAuthenticator,
-    proxy: Endpoint,
-    challenge: ProxyChallenge,
-    protection: HopProtection,
-    authentication: AuthenticationRequest,
-) -> Response | None:
-    authorization = _bounded(
-        lambda: _authorization_value(authenticator, proxy, challenge, protection),
-        _authorization_slot,
-        deadline,
-        "proxy-toggle-authorization",
-    )
-    try:
-        if (
-            not isinstance(authorization, str)
-            or len(authorization) > 8192
-            or re.fullmatch(r"Basic [A-Za-z0-9+/]+={0,2}", authorization) is None
-        ):
-            return None
-        if authentication._is_current is not None and not _bounded(
-            authentication._is_current,
-            _authorization_slot,
-            deadline,
-            "proxy-toggle-route-check",
-        ):
-            raise _ProxyRouteChanged
-        return _connect_response(connection, authority, deadline, authorization)
-    except KeyboardInterrupt as error:
-        # SSL's write frames can retain the encoded authorization header.
-        error.__traceback__ = None
-        error.__context__ = None
-        error.__cause__ = None
-        raise
-    finally:
-        del authorization
-
-
 def probe(
     target: Target,
     proxy: Endpoint | None,
@@ -533,6 +476,19 @@ def probe(
                         authentication_schemes=schemes,
                         basic_offered=any(item.valid_basic for item in challenges),
                     )
+                    if (
+                        not allow_authentication
+                        or authenticator is None
+                        or authentication is None
+                    ):
+                        return replace(
+                            result, https=deadline.complete(start, Outcome.FAIL)
+                        )
+                    from proxy_toggle.diagnostics.auth import HopProtection
+                    from proxy_toggle.diagnostics.auth_retry import (
+                        authenticated_connect,
+                    )
+
                     protection = (
                         HopProtection.VERIFIED_TLS
                         if context
@@ -565,7 +521,7 @@ def probe(
                         connection = _verified_socket(
                             stack, context, connection, proxy.host, deadline
                         )
-                    authenticated = _authenticated_connect(
+                    authenticated = authenticated_connect(
                         connection,
                         authority,
                         deadline,

@@ -502,7 +502,7 @@ def test_tk_settings_persist_and_reflect_startup_and_about(tmp_path):
             for widget in popup.detail.frame.winfo_children()
             if isinstance(widget, pytest.importorskip("customtkinter").CTkLabel)
         ]
-        assert f"Version {version('proxy-toggle')}" in labels
+        assert f"Version v{version('proxy-toggle')}" in labels
     finally:
         popup.close()
         assert popup.check_timer is None
