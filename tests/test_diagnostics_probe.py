@@ -882,6 +882,7 @@ def test_malformed_basic_is_not_advertised(transport):
     result = network.probe(TARGET, PROXY, 2, read_ip=False)
     assert result.authentication is Authentication.REQUIRED
     assert result.authentication_schemes == ()
+    assert not result.basic_offered
 
 
 def test_rejected_connect_records_elapsed_time(transport):

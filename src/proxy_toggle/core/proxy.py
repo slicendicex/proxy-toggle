@@ -1,7 +1,7 @@
 """Read and change configured manual proxy state."""
 
 from dataclasses import dataclass, field, replace
-from threading import Lock
+from threading import Event, Lock
 from typing import Protocol
 
 
@@ -58,9 +58,23 @@ class ProxyManager:
     def toggle(self) -> ProxyState:
         return self._update(None)
 
-    def _update(self, enabled: bool | None) -> ProxyState:
+    def set_enabled_if_current(
+        self, enabled: bool, expected: ProxyState, *, stopping: Event | None = None
+    ) -> ProxyState:
+        """Apply an explicit target only while the advertised snapshot is current."""
+        return self._update(enabled, expected=expected, stopping=stopping)
+
+    def _update(
+        self,
+        enabled: bool | None,
+        *,
+        expected: ProxyState | None = None,
+        stopping: Event | None = None,
+    ) -> ProxyState:
         with self._lock:
             before = self._adapter.read_state()
+            if expected is not None and before != expected:
+                return before
             if enabled is None:
                 enabled = not before.enabled
             changing = enabled != before.enabled
@@ -72,6 +86,10 @@ class ProxyManager:
                 )
 
             failure = None
+            # A write admitted here must finish notification and readback even
+            # if shutdown starts while the adapter is working.
+            if stopping is not None and stopping.is_set():
+                return before
             try:
                 if changing:
                     self._adapter.write_enabled(enabled)

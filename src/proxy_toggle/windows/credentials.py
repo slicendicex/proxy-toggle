@@ -3,6 +3,7 @@
 import ctypes as ct
 import sys
 from collections.abc import Callable
+from contextlib import contextmanager
 from ctypes import wintypes as w
 
 from proxy_toggle.diagnostics.auth import (
@@ -85,11 +86,13 @@ class WindowsCredentialStore:
         self._delete = _bind(advapi, "CredDeleteW", w.BOOL, w.LPCWSTR, w.DWORD, w.DWORD)
         self._free = _bind(advapi, "CredFree", None, ct.c_void_p)
 
-    def read(self, proxy: Endpoint) -> BasicCredentials | None:
+    @contextmanager
+    def _entry(self, proxy: Endpoint):
         native = ct.POINTER(_Credential)()
         if not self._read(_target(proxy), _GENERIC, 0, ct.byref(native)):
             if ct.get_last_error() == _NOT_FOUND:
-                return None
+                yield None
+                return
             raise CredentialError("Could not read saved proxy credentials.")
         try:
             item = native.contents
@@ -101,10 +104,7 @@ class WindowsCredentialStore:
                 or (item.blob_size and not item.blob)
             ):
                 raise CredentialError("The saved proxy credential is invalid.")
-            password = (
-                ct.wstring_at(item.blob, item.blob_size // 2) if item.blob_size else ""
-            )
-            return BasicCredentials(item.username or "", password)
+            yield item
         finally:
             if (
                 native
@@ -113,6 +113,31 @@ class WindowsCredentialStore:
             ):
                 ct.memset(native.contents.blob, 0, native.contents.blob_size)
             self._free(native)
+
+    @staticmethod
+    def _version(item: _Credential) -> int:
+        return (
+            item.last_written.dwHighDateTime << 32
+        ) | item.last_written.dwLowDateTime
+
+    def version(self, proxy: Endpoint) -> int | None:
+        """Check presence and change time without decoding the password."""
+        with self._entry(proxy) as item:
+            return None if item is None else self._version(item)
+
+    def read_versioned(
+        self, proxy: Endpoint
+    ) -> tuple[int | None, BasicCredentials | None]:
+        with self._entry(proxy) as item:
+            if item is None:
+                return None, None
+            password = (
+                ct.wstring_at(item.blob, item.blob_size // 2) if item.blob_size else ""
+            )
+            return self._version(item), BasicCredentials(item.username or "", password)
+
+    def read(self, proxy: Endpoint) -> BasicCredentials | None:
+        return self.read_versioned(proxy)[1]
 
     def save(self, proxy: Endpoint, credential: BasicCredentials) -> None:
         buffer = ct.create_unicode_buffer(credential.password)

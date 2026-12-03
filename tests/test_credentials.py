@@ -89,9 +89,15 @@ def test_generic_credentials_save_replace_read_and_delete_exact_target(monkeypat
     store.save(SUBSTITUTE, BasicCredentials("fixture", ""))
     replacement = BasicCredentials("replacement", "synthetic-😀")
     store.save(PROXY, replacement)
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            ct, "wstring_at", Mock(side_effect=AssertionError("Decoded secret"))
+        )
+        assert store.version(PROXY) is not None
+    assert bindings.CredFree.call_count == 1
     assert store.read(PROXY) == replacement
     assert store.read(SUBSTITUTE) == BasicCredentials("fixture", "")
-    assert len(records) == 2 and bindings.CredFree.call_count == 2
+    assert len(records) == 2 and bindings.CredFree.call_count == 3
     store.delete(PROXY)
     store.delete(PROXY)
     assert store.read(PROXY) is None and store.read(SUBSTITUTE) is not None

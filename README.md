@@ -1,10 +1,16 @@
 # ProxyToggle
 
-ProxyToggle is a planned lightweight Windows 10/11 utility for controlling the existing per-user manual system proxy. The system tray is the primary interface, with an optional floating widget.
+ProxyToggle is a lightweight Windows 10/11 tray utility for switching the existing per-user manual system proxy and checking whether that proxy responds. The first public release target is **v0.9.0 Public Beta**.
 
-ProxyToggle runs in the Windows notification area. Hover over its icon to see the configured manual proxy state. Right-click and choose **Enable manual proxy**, **Disable manual proxy**, or **Exit**. Left-click and double-click leave the proxy setting unchanged. Windows may place the icon in the notification area overflow.
+Click the tray icon with either mouse button to open the menu. Choose **Enable proxy** or **Disable proxy** to change the Windows manual proxy flag. Hover over the icon to see the proxy state and latest check. Windows may place the icon in the notification area overflow.
 
-Use **Save or replace proxy credentials** or **Delete proxy credentials** in the tray menu to manage Basic credentials for the configured proxy in Windows Credential Manager. Saving credentials makes no network request. Their use is opt-in through the diagnostics API.
+| Tray icon | Meaning |
+| --- | --- |
+| Gray minus | Manual proxy disabled |
+| Blue dot | Manual proxy enabled and no current result |
+| Green checkmark | Proxy reachable |
+| Amber exclamation mark | Configuration warning, unverified proxy certificate, or unexpected response |
+| Red cross | Proxy unreachable or check failed |
 
 ## Windows development
 
@@ -21,8 +27,23 @@ python -m venv .venv
 
 The build produces a Python source distribution and wheel in `dist/`.
 
-Run the tray from the development environment.
+Run the legacy native tray from the development environment.
 
 ```powershell
 & .\.venv\Scripts\python.exe -m proxy_toggle
 ```
+
+Install the optional dependencies and run the CustomTkinter tray UI. Both tray clicks open the same menu. The GUI reads the Windows manual proxy state and changes it through the existing proxy manager when you choose **Enable proxy** or **Disable proxy**.
+
+```powershell
+& .\.venv\Scripts\python.exe -m pip install -e '.[gui]'
+& .\.venv\Scripts\python.exe -m proxy_toggle --gui
+```
+
+Use `--preview-gui` to exercise the sample UI with in-memory data.
+
+**Check connection** sends a credential-free `CONNECT example.com:443` request to the configured manual proxy. A successful CONNECT response or a valid HTTP 407 with a proxy challenge means the proxy is reachable. The check stops at the proxy response and verifies the proxy certificate when the endpoint uses HTTPS. **Response time** is the time from sending CONNECT to receiving the complete response headers. **Last check** shows the local time when the current result was recorded. [HTTP 407 definition](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.8)
+
+The application uses the configured proxy for every check and leaves Credential Manager entries untouched. Checks run on demand or after the selected interval when automatic checks are enabled. The Public Beta scope excludes credential management, authenticated diagnostics, direct fallback, external IP probes, and a local gateway.
+
+**Settings** saves theme and diagnostic preferences under `%LOCALAPPDATA%\ProxyToggle`. Automatic checks and Windows startup are off by default. Startup registration is available from a frozen, windowed portable EXE. For a PyInstaller build, include the package metadata (`--copy-metadata proxy-toggle`) so About can display the installed release version.

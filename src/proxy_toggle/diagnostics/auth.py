@@ -33,6 +33,14 @@ class ProxyChallenge:
     parameters: tuple[tuple[str, str], ...] = field(default=(), repr=False)
     token68: str | None = field(default=None, repr=False)
 
+    @property
+    def valid_basic(self) -> bool:
+        return (
+            self.scheme == "basic"
+            and self.token68 is None
+            and any(name == "realm" for name, _ in self.parameters)
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class AuthenticationPolicy:
@@ -53,11 +61,7 @@ class AuthenticationPolicy:
     def permits(
         self, proxy: Endpoint, challenge: ProxyChallenge, protection: HopProtection
     ) -> bool:
-        if (
-            challenge.scheme != "basic"
-            or challenge.token68 is not None
-            or not any(name == "realm" for name, _ in challenge.parameters)
-        ):
+        if not challenge.valid_basic:
             return False
         return protection is HopProtection.VERIFIED_TLS or (
             protection is HopProtection.PLAINTEXT_HTTP
@@ -135,14 +139,17 @@ class BasicCredentials:
             raise CredentialError("Enter a valid Basic username and password.")
 
 
-class CredentialStore(Protocol):
+class CredentialReader(Protocol):
     def read(self, proxy: Endpoint) -> BasicCredentials | None: ...
+
+
+class CredentialStore(CredentialReader, Protocol):
     def save(self, proxy: Endpoint, credential: BasicCredentials) -> None: ...
     def delete(self, proxy: Endpoint) -> None: ...
 
 
 class StoredBasicAuthenticator:
-    def __init__(self, store: CredentialStore) -> None:
+    def __init__(self, store: CredentialReader) -> None:
         self._store = store
 
     def authorization(

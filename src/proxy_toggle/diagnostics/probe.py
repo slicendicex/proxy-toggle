@@ -77,6 +77,12 @@ class _ProxyRouteChanged(OSError):
     """The configured proxy no longer matches the authorized hop."""
 
 
+class ProxyReply(StrEnum):
+    REACHABLE = "reachable"
+    UNEXPECTED = "unexpected proxy response"
+    UNVERIFIED_TLS = "proxy certificate unverified"
+
+
 @dataclass(frozen=True, slots=True)
 class Check:
     outcome: Outcome = Outcome.SKIPPED
@@ -94,6 +100,9 @@ class ProbeResult:
     connect_status: int | None = None
     http_status: int | None = None
     external_ip: str | None = field(default=None, repr=False)
+    basic_offered: bool = False
+    proxy_reply: ProxyReply | None = None
+    proxy_response_ms: float | None = None
 
     @property
     def unsupported_authentication_schemes(self) -> tuple[str, ...]:
@@ -212,6 +221,7 @@ class _ResponseReader(io.RawIOBase):
         super().__init__()
         self._connection = connection
         self._deadline = deadline
+        self.received = False
 
     def readable(self) -> bool:
         return True
@@ -219,6 +229,7 @@ class _ResponseReader(io.RawIOBase):
     def readinto(self, buffer) -> int:
         self._connection.settimeout(self._deadline.remaining())
         count = self._connection.recv_into(buffer)
+        self.received |= count > 0
         self._deadline.remaining()
         return count
 
@@ -337,6 +348,9 @@ def _connect_response(
     authority: str,
     deadline: _Deadline,
     authorization: str = "",
+    *,
+    reader: _ResponseReader | None = None,
+    headers_only: bool = False,
 ) -> Response:
     credentials = f"Proxy-Authorization: {authorization}\r\n" if authorization else ""
     del authorization
@@ -348,10 +362,37 @@ def _connect_response(
         )
     finally:
         del credentials
-    with io.BufferedReader(_ResponseReader(connection, deadline)) as stream:
-        response = read_response(stream, connect=True)
+    with io.BufferedReader(reader or _ResponseReader(connection, deadline)) as stream:
+        response = read_response(stream, connect=True, headers_only=headers_only)
     deadline.remaining()
     return response
+
+
+def _proxy_reply(
+    connection: socket.socket, authority: str, deadline: _Deadline
+) -> ProbeResult:
+    reader = _ResponseReader(connection, deadline)
+    start = monotonic()
+    try:
+        response = _connect_response(
+            connection, authority, deadline, reader=reader, headers_only=True
+        )
+        elapsed = deadline.complete(start).elapsed_ms
+    except InvalidResponse:
+        return ProbeResult(
+            proxy_reply=ProxyReply.UNEXPECTED if reader.received else None
+        )
+    valid_challenge = response.status == 407 and bool(
+        parse_challenges(response.headers.get("proxy-authenticate", ()))
+    )
+    reply = (
+        ProxyReply.REACHABLE
+        if response.status < 300 or valid_challenge
+        else ProxyReply.UNEXPECTED
+    )
+    return ProbeResult(
+        proxy_reply=reply, proxy_response_ms=elapsed, connect_status=response.status
+    )
 
 
 def _authorization_value(
@@ -416,8 +457,16 @@ def probe(
     read_ip: bool,
     authentication: AuthenticationRequest | None = None,
     authenticator: ProxyAuthenticator | None = None,
+    proxy_response_only: bool = False,
 ) -> ProbeResult:
     """Probe a direct origin or a CONNECT proxy under one deadline."""
+    if proxy_response_only and (
+        proxy is None
+        or read_ip
+        or authentication is not None
+        or authenticator is not None
+    ):
+        raise ValueError("Proxy reachability requires an unauthenticated proxy route.")
     deadline = _Deadline(timeout)
     allow_authentication = (
         proxy is not None
@@ -467,6 +516,9 @@ def probe(
                     stack, context, connection, proxy.host, deadline
                 )
 
+            if proxy_response_only:
+                reply = _proxy_reply(connection, authority, deadline)
+                return replace(reply, dns=dns, tcp=tcp)
             if proxy is not None:
                 tunnel = _connect_response(connection, authority, deadline)
                 result = replace(result, connect_status=tunnel.status)
@@ -479,6 +531,7 @@ def probe(
                         result,
                         authentication=Authentication.REQUIRED,
                         authentication_schemes=schemes,
+                        basic_offered=any(item.valid_basic for item in challenges),
                     )
                     protection = (
                         HopProtection.VERIFIED_TLS
@@ -578,6 +631,10 @@ def probe(
                     return _read_ip(stream, response, result, deadline)
                 return result
         except (OSError, InvalidResponse) as error:
+            if proxy_response_only:
+                if isinstance(error, ssl.SSLCertVerificationError):
+                    return replace(result, proxy_reply=ProxyReply.UNVERIFIED_TLS)
+                return result
             if isinstance(error, _ProxyRouteChanged):
                 result = replace(result, authentication=Authentication.ROUTE_CHANGED)
             return replace(result, https=_failure(start, error))

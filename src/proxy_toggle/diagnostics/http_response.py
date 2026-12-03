@@ -13,6 +13,11 @@ _CHUNK = re.compile(
         "ascii"
     )
 )
+_TRANSFER_CODING = re.compile(
+    rf"[ 	]*({TOKEN})"
+    rf"((?:[ 	]*;[ 	]*{TOKEN}[ 	]*=[ 	]*(?:{TOKEN}|{QUOTED}))*)"
+    r"[ 	]*(,|\Z)"
+)
 _MAX_LINE = 8192
 _MAX_FIELDS = 64
 _MAX_INTERIM = 8
@@ -28,6 +33,7 @@ class Response:
     headers: dict[str, list[str]] = field(repr=False)
     length: int | None
     chunked: bool
+    body_allowed: bool = True
 
 
 def _line(stream: BinaryIO) -> bytes:
@@ -51,13 +57,43 @@ def _headers(stream: BinaryIO) -> dict[str, list[str]]:
     raise InvalidResponse("Too many HTTP fields.")
 
 
-def _framing(headers: dict[str, list[str]]) -> tuple[int | None, bool]:
+def _transfer_codings(fields: list[str]) -> list[str]:
+    codings = []
+    for value in fields:
+        offset = 0
+        while True:
+            match = _TRANSFER_CODING.match(value, offset)
+            if match is None:
+                raise InvalidResponse("Invalid HTTP transfer coding list.")
+            coding, parameters, separator = match.groups()
+            coding = coding.lower()
+            if coding == "chunked" and parameters:
+                raise InvalidResponse("Chunked transfer coding has parameters.")
+            codings.append(coding)
+            if not separator:
+                break
+            offset = match.end()
+    if "chunked" in codings[:-1]:
+        raise InvalidResponse("Chunked must appear only as the final transfer coding.")
+    return codings
+
+
+def _framing(
+    headers: dict[str, list[str]], *, headers_only: bool = False
+) -> tuple[int | None, bool]:
     transfer = headers.get("transfer-encoding")
     lengths = headers.get("content-length")
     if transfer is not None:
-        if lengths is not None or [value.lower() for value in transfer] != ["chunked"]:
+        if lengths is not None:
+            raise InvalidResponse("Conflicting HTTP transfer framing.")
+        codings = (
+            _transfer_codings(transfer)
+            if headers_only
+            else [value.lower() for value in transfer]
+        )
+        if not headers_only and codings != ["chunked"]:
             raise InvalidResponse("Invalid or unsupported HTTP transfer framing.")
-        return None, True
+        return None, codings[-1] == "chunked"
     if lengths is None:
         return None, False
     values = [value.strip(" \t") for field in lengths for value in field.split(",")]
@@ -72,9 +108,12 @@ def _framing(headers: dict[str, list[str]]) -> tuple[int | None, bool]:
     return int(digits or "0"), False
 
 
-def read_response(stream: BinaryIO, *, connect: bool = False) -> Response:
+def read_response(
+    stream: BinaryIO, *, connect: bool = False, headers_only: bool = False
+) -> Response:
     for _ in range(_MAX_INTERIM + 1):
-        match = _STATUS.fullmatch(_line(stream))
+        line = _line(stream)
+        match = _STATUS.fullmatch(line)
         if match is None:
             raise InvalidResponse("Invalid HTTP status line.")
         status = int(match[1])
@@ -83,10 +122,19 @@ def read_response(stream: BinaryIO, *, connect: bool = False) -> Response:
             raise InvalidResponse("HTTP protocol switching is unsupported.")
         if status >= 200:
             # A successful CONNECT starts a tunnel at the end of the header block.
-            length, chunked = (
-                (None, False) if connect and status < 300 else _framing(headers)
+            if connect and status < 300:
+                length, chunked = None, False
+            else:
+                if (
+                    headers_only
+                    and line.startswith(b"HTTP/1.0")
+                    and "transfer-encoding" in headers
+                ):
+                    raise InvalidResponse("Transfer-Encoding requires HTTP/1.1.")
+                length, chunked = _framing(headers, headers_only=headers_only)
+            return Response(
+                status, headers, length, chunked, body_allowed=not headers_only
             )
-            return Response(status, headers, length, chunked)
     raise InvalidResponse("Too many interim HTTP responses.")
 
 
@@ -98,6 +146,8 @@ def _read_exact(stream: BinaryIO, count: int) -> bytes:
 
 
 def read_small_body(stream: BinaryIO, response: Response, limit: int) -> bytes:
+    if not response.body_allowed:
+        raise InvalidResponse("Response body unavailable in headers-only mode.")
     if response.chunked:
         return _read_chunks(stream, limit)
     if response.length is not None:

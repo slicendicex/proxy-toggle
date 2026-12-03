@@ -11,9 +11,19 @@ requires-python = ">=3.14"
 
 [project.optional-dependencies]
 dev = ["build>=1,<2", "pytest>=9,<10", "ruff>=0.14,<1"]
+gui = ["customtkinter==6.0.0", "Pillow==13.0.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"proxy_toggle.ui" = [
+    "assets/lucide/*.svg",
+    "assets/lucide/LICENSE",
+    "assets/png/*.png",
+    "assets/tray/*/*.ico",
+    "assets/tray/*/*.svg",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
