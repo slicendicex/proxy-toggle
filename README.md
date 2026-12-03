@@ -33,9 +33,9 @@ A lightweight, portable Windows tray utility for enabling or disabling your exis
   </thead>
   <tbody>
     <tr>
-      <td align="center" valign="top"><img src="docs/screenshots/main-menu-dark.png" alt="ProxyToggle dark tray menu with proxy enabled and reachable" width="210"></td>
+      <td align="center" valign="top"><img src="docs/screenshots/main-menu-dark.png" alt="ProxyToggle dark tray menu with proxy enabled and reachable" width="273"></td>
       <td align="center" valign="top"><img src="docs/screenshots/settings-dark.png" alt="ProxyToggle appearance, diagnostics and startup settings" width="273"></td>
-      <td align="center" valign="top"><img src="docs/screenshots/about-dark.png" alt="ProxyToggle About dialog showing version 0.9.0, platform, license and project links" width="272"></td>
+      <td align="center" valign="top"><img src="docs/screenshots/about-dark.png" alt="ProxyToggle About dialog showing version 0.9.0, platform, license and project links" width="273"></td>
     </tr>
   </tbody>
 </table>
