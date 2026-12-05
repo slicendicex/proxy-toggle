@@ -39,7 +39,7 @@ def test_closed_window_owns_only_its_bindings_timers_and_image_subscriptions():
             button = MenuButton(host, image=image)
             button._on_enter()
             button._on_release()  # Exercise the real delayed CTk button animation.
-            host._set_scaling(1, 1)  # Exercise the delayed window-size reset.
+            host.after(1000, lambda: pytest.fail("closed window timer fired"))
             jobs = host._timers | button._timers
             assert len(jobs) >= 3
             all_owned.update(jobs)
