@@ -7,8 +7,7 @@ from customtkinter.windows.widgets.appearance_mode import AppearanceModeTracker
 from customtkinter.windows.widgets.scaling import ScalingTracker
 from customtkinter.windows.widgets.scaling.scaling_base_class import CTkScalingBaseClass
 
-from proxy_toggle.ui.design import CARD_PAD_Y, CORNER_RADIUS, INSET
-from proxy_toggle.windows.geometry import bounds, get_ancestor, round_window
+from proxy_toggle.ui.design import CARD_PAD_Y, INSET
 
 
 class _OwnedTimers:
@@ -90,11 +89,11 @@ class FramelessWindow(_OwnedTimers, ctk.CTkToplevel):
         ScalingTracker.window_dpi_scaling_dict.pop(self, None)
 
 
-class PopupCard(ctk.CTkFrame):
-    """Shared popup border, viewport and window outline."""
+class PopupCard(tk.Frame):
+    """Opaque, rectangular popup with a shared scrolling viewport."""
 
     def __init__(self, host, width, palette, *, height=1):
-        super().__init__(host, corner_radius=CORNER_RADIUS, border_width=1)
+        super().__init__(host, borderwidth=0, highlightthickness=0)
         self.pack(fill="both", expand=True)
         self.viewport = ctk.CTkFrame(self, corner_radius=0)
         self.viewport.pack(fill="both", expand=True, padx=INSET, pady=CARD_PAD_Y)
@@ -106,15 +105,13 @@ class PopupCard(ctk.CTkFrame):
             self.canvas, width=width - 2 * INSET, height=height, corner_radius=0
         )
         self.canvas.create_window(0, 0, window=self.content, anchor="nw")
-        self._outline = None
-        tk.Misc.bind(self, "<Configure>", self._clip)
         self.apply_palette(palette)
 
     def apply_palette(self, palette):
-        background, border = palette["bg"], palette["border"]
-        self.master.configure(fg_color=border)
-        self.configure(bg_color=border, fg_color=background, border_color=border)
-        self.viewport.configure(fg_color=background)
+        background = palette["bg"]
+        self.master.configure(fg_color=background)
+        self.configure(background=background)
+        self.viewport.configure(bg_color=background, fg_color=background)
         self.canvas.configure(background=background)
         self.content.configure(bg_color=background, fg_color=background)
 
@@ -122,8 +119,9 @@ class PopupCard(ctk.CTkFrame):
         self.update_idletasks()
         width, height = self.content.winfo_reqwidth(), self.content.winfo_reqheight()
         self.canvas.configure(scrollregion=(0, 0, width, height))
-        width += 2 * int(self._apply_widget_scaling(INSET))
-        height += 2 * int(self._apply_widget_scaling(CARD_PAD_Y))
+        padding = self.viewport.pack_info()
+        width += 2 * int(padding["padx"])
+        height += 2 * int(padding["pady"])
         if height > max_height:
             self.scroll.pack(side="right", fill="y", before=self.canvas)
             width += self.scroll.winfo_reqwidth()
@@ -135,16 +133,6 @@ class PopupCard(ctk.CTkFrame):
     def resize(self, width, height):
         # Keep Tk's pending geometry in sync with the viewport chosen by fit().
         tk.Wm.geometry(self.master, f"{width}x{height}")
-        self._clip()
-
-    def _clip(self, _event=None):
-        hwnd = get_ancestor(self.master.winfo_id(), 2)
-        left, top, right, bottom = bounds(hwnd)
-        radius = round(self._apply_widget_scaling(CORNER_RADIUS))
-        outline = (hwnd, right - left, bottom - top, radius)
-        if outline != self._outline:
-            round_window(*outline)
-            self._outline = outline
 
 
 class _ImageOwner:

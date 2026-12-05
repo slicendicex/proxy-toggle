@@ -7,7 +7,6 @@ ASSETS = Path(__file__).resolve().parent / "assets"
 WIDTH, HEIGHT = 252, 344
 FONT = "Segoe UI"
 INSET = 11
-CORNER_RADIUS = 9
 CARD_PAD_Y = 8
 RULE_Y = (37, 122, 268)
 ROW_Y = (132, 164, 196, 228, 274, 304)
