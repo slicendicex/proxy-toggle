@@ -11,6 +11,9 @@ A lightweight, portable Windows tray utility for enabling or disabling your exis
 
 **[Releases](https://github.com/slicendicex/proxy-toggle/releases)** · [Report an issue](https://github.com/slicendicex/proxy-toggle/issues)
 
+[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows-v0.9.0-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/slicendicex/proxy-toggle/releases/download/v0.9.0/ProxyToggle.exe)
+
+[SHA-256](https://github.com/slicendicex/proxy-toggle/releases/download/v0.9.0/ProxyToggle.exe.sha256)
 ## Features
 
 - **Quick proxy toggle** — enable or disable the Windows manual proxy from the system tray.
