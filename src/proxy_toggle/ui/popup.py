@@ -9,7 +9,7 @@ from PIL import Image
 from proxy_toggle.ui.design import (
     APP_VERSION,
     ASSETS,
-    CORNER_RADIUS,
+    CARD_PAD_Y,
     FONT,
     HEIGHT,
     ICON_SIZE,
@@ -28,7 +28,7 @@ from proxy_toggle.ui.design import (
 )
 from proxy_toggle.ui.drag import WindowDrag
 from proxy_toggle.ui.panels import Panel, populate
-from proxy_toggle.ui.windows import FramelessWindow, ImageLabel, MenuButton
+from proxy_toggle.ui.windows import FramelessWindow, ImageLabel, MenuButton, PopupCard
 from proxy_toggle.windows.geometry import (
     bounds,
     check,
@@ -90,37 +90,39 @@ class TrayPopup:
         self.host.bind("<Prior>", lambda _: self.canvas.yview_scroll(-1, "pages"))
         self.host.bind("<Next>", lambda _: self.canvas.yview_scroll(1, "pages"))
         self.host.bind("<MouseWheel>", self.wheel)
-        self.canvas = tk.Canvas(self.host, borderwidth=0, highlightthickness=0)
-        self.canvas.pack(side="left", fill="both", expand=True)
-        self.scroll = ctk.CTkScrollbar(self.host, command=self.canvas.yview)
-        self.canvas.configure(yscrollcommand=self.scroll.set)
-        self.panel = ctk.CTkFrame(
-            self.canvas,
-            width=WIDTH,
-            height=HEIGHT,
-            corner_radius=CORNER_RADIUS,
-            border_width=1,
+        self.card = PopupCard(
+            self.host,
+            WIDTH,
+            PALETTES[preferences.theme],
+            height=HEIGHT - 2 * CARD_PAD_Y,
         )
-        self.canvas.create_window(0, 0, window=self.panel, anchor="nw")
+        self.canvas, self.scroll, self.panel = (
+            self.card.canvas,
+            self.card.scroll,
+            self.card.content,
+        )
         tk.Misc.bind(self.panel, "<Configure>", self.content_resized)
         self.header = ctk.CTkFrame(
             self.panel,
-            width=WIDTH - 2,
-            height=RULE_Y[0] - 2,
+            width=ROW_WIDTH,
+            height=RULE_Y[0] - CARD_PAD_Y,
             corner_radius=0,
             fg_color="transparent",
         )
-        self.header.place(x=1, y=1)
+        self.header.place(x=0, y=0)
         self.title = self.label(38, 10, 13, bold=True)
         self.version = self.label(WIDTH - INSET, 10, 12, right=True)
         self.mark = ImageLabel(self.panel, text="", width=20, height=20)
-        self.mark.place(x=INSET, y=9)
+        self.mark.place(x=0, y=9 - CARD_PAD_Y)
         self.drag = WindowDrag(
             lambda: self.hwnd,
             begin=self.begin_drag,
             moved=self.on_drag,
         )
         self.drag.bind(self.header, self.title, self.version, self.mark)
+        self.card.bind("<ButtonPress-1>", self.start_card_drag)
+        self.card.bind("<B1-Motion>", self.drag.move)
+        self.card.bind("<ButtonRelease-1>", self.drag.release)
         self.dot = self.label(INSET, 45, 12)
         self.status = self.label(25, 45, 13)
         self.facts = [
@@ -136,7 +138,7 @@ class TrayPopup:
                 corner_radius=0,
                 fg_color="transparent",
             )
-            rule.place(x=INSET, y=y)
+            rule.place(x=0, y=y - CARD_PAD_Y)
             self.rules.append(rule)
         self.buttons = []
         self.actions = {}
@@ -174,7 +176,7 @@ class TrayPopup:
             height=18,
             font=ctk.CTkFont(FONT, size, "bold" if bold else "normal"),
         )
-        label.place(x=x, y=y, anchor="ne" if right else "nw")
+        label.place(x=x - INSET, y=y - CARD_PAD_Y, anchor="ne" if right else "nw")
         return label
 
     @property
@@ -185,10 +187,7 @@ class TrayPopup:
         theme = self.preferences.theme
         ctk.set_appearance_mode(theme)
         palette = PALETTES[theme]
-        self.host.configure(fg_color=palette["surround"])
-        self.panel.configure(fg_color=palette["bg"], border_color=palette["border"])
-        self.canvas.configure(background=palette["surround"])
-        self.host.wm_attributes("-transparentcolor", palette["surround"])
+        self.card.apply_palette(palette)
         self.title.configure(text="ProxyToggle", text_color=palette["fg"])
         self.version.configure(text=f"v{APP_VERSION}", text_color=palette["muted"])
         for rule in self.rules:
@@ -209,7 +208,7 @@ class TrayPopup:
                 if key == "toggle"
                 else lambda name=key: self.action(name),
             )
-            button.place(x=INSET, y=ROW_Y[index])
+            button.place(x=0, y=ROW_Y[index] - CARD_PAD_Y)
             self.actions[key] = button
         self.rendered = None
         self.sync_status()
@@ -291,21 +290,14 @@ class TrayPopup:
         point = (left, top) if keep_position else anchor
         _, area = monitor_work_area(point)
         self.fitted_area = (area.left, area.top, area.right, area.bottom)
-        self.host.update_idletasks()
-        width, height = self.panel.winfo_reqwidth(), self.panel.winfo_reqheight()
-        self.canvas.configure(scrollregion=(0, 0, width, height))
-        viewport = min(height, area.bottom - area.top)
-        if height > viewport:
-            self.scroll.pack(side="right", fill="y")
-            width += self.scroll.winfo_reqwidth()
-        else:
-            self.scroll.pack_forget()
-            self.canvas.yview_moveto(0)
-        width = min(width, area.right - area.left)
+        width, viewport = self.card.measure(
+            area.right - area.left, area.bottom - area.top
+        )
         left, top = clamp(area, left, top, width, viewport)
         check(
             set_pos(self.hwnd, -1, left, top, width, viewport, 0x0010), "SetWindowPos"
         )
+        self.card.resize(width, viewport)
         if not keep_position:
             position(self.hwnd, anchor)
         self.fitted_dpi = get_dpi(self.hwnd)
@@ -336,6 +328,10 @@ class TrayPopup:
         self.cancel_focus_check()
         self.cancel_refit()
         self.placement = (None, True)
+
+    def start_card_drag(self, event):
+        if event.y < self.card.viewport.winfo_y():
+            self.drag.start(event)
 
     def on_drag(self, _x, _y, area):
         work = (area.left, area.top, area.right, area.bottom)

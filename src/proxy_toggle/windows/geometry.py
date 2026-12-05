@@ -38,6 +38,35 @@ foreground = bind(user, "SetForegroundWindow", w.BOOL, w.HWND)
 foreground_window = bind(user, "GetForegroundWindow", w.HWND)
 set_dpi_context = bind(user, "SetProcessDpiAwarenessContext", w.BOOL, w.HANDLE)
 get_dpi = bind(user, "GetDpiForWindow", w.UINT, w.HWND)
+set_window_region = bind(user, "SetWindowRgn", ct.c_int, w.HWND, w.HRGN, w.BOOL)
+gdi = ct.WinDLL("gdi32", use_last_error=True)
+create_round_region = bind(
+    gdi,
+    "CreateRoundRectRgn",
+    w.HRGN,
+    ct.c_int,
+    ct.c_int,
+    ct.c_int,
+    ct.c_int,
+    ct.c_int,
+    ct.c_int,
+)
+delete_object = bind(gdi, "DeleteObject", w.BOOL, w.HGDIOBJ)
+
+
+def round_window(hwnd, width, height, radius):
+    diameter = min(2 * radius, width, height)
+    region = check(
+        # GDI leaves the bottom and right coordinates out of the region.
+        create_round_region(0, 0, width + 1, height + 1, diameter, diameter),
+        "CreateRoundRectRgn",
+    )
+    try:
+        check(set_window_region(hwnd, region, True), "SetWindowRgn")
+    except RuntimeError:
+        # Windows takes ownership only on success.
+        delete_object(region)
+        raise
 
 
 def bounds(hwnd):

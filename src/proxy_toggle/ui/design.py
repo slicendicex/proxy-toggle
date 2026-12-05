@@ -8,6 +8,7 @@ WIDTH, HEIGHT = 252, 344
 FONT = "Segoe UI"
 INSET = 11
 CORNER_RADIUS = 9
+CARD_PAD_Y = 8
 RULE_Y = (37, 122, 268)
 ROW_Y = (132, 164, 196, 228, 274, 304)
 ROW_WIDTH, ROW_HEIGHT = WIDTH - 2 * INSET, 30
@@ -15,7 +16,6 @@ ICON_SIZE = 16
 PALETTES = {
     "light": dict(
         bg="#fafafa",
-        surround="#eeeeee",
         fg="#202020",
         muted="#525252",
         border="#d9d9d9",
@@ -25,7 +25,6 @@ PALETTES = {
     ),
     "dark": dict(
         bg="#202020",
-        surround="#151515",
         fg="#ededed",
         muted="#cccccc",
         border="#414141",

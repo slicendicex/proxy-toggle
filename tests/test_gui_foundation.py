@@ -57,6 +57,139 @@ def test_popup_recovers_after_positioning_failure(monkeypatch, stage):
         root.destroy()
 
 
+@windows
+@pytest.mark.parametrize("scale", [1, 1.25, 1.5, 2])
+def test_popup_cards_share_opaque_rounded_outline(scale):
+    ctk = pytest.importorskip("customtkinter")
+    from customtkinter.windows.widgets.scaling import ScalingTracker
+
+    from proxy_toggle.ui.design import CORNER_RADIUS, INSET
+    from proxy_toggle.ui.popup import TrayPopup
+    from proxy_toggle.ui.session import GuiPreferences
+    from proxy_toggle.ui.windows import HiddenRoot
+    from proxy_toggle.windows import geometry
+
+    get_region = geometry.bind(geometry.user, "GetWindowRgn", ct.c_int, w.HWND, w.HRGN)
+    contains = geometry.bind(
+        geometry.gdi, "PtInRegion", w.BOOL, w.HRGN, ct.c_int, ct.c_int
+    )
+    root = HiddenRoot()
+    root.withdraw()
+    previous_scale = ScalingTracker.widget_scaling
+    ctk.set_widget_scaling(scale / ScalingTracker.get_window_dpi_scaling(root))
+    region = geometry.create_round_region(0, 0, 1, 1, 1, 1)
+    ui = TrayPopup(root, GuiPreferences(), PreviewServices(), Mock(), preview=True)
+
+    def inspect(popup, palette):
+        root.update()
+        card = popup.card
+        assert not popup.host.wm_attributes("-transparentcolor")
+        assert card.canvas.cget("background") == palette["bg"]
+        assert card.content.cget("fg_color") == palette["bg"]
+        assert card.cget("border_color") == palette["border"]
+        assert card.cget("border_width") == 1
+        assert card.viewport.winfo_x() == int(INSET * scale)
+        left, top, right, bottom = geometry.bounds(popup.hwnd)
+        width, height = right - left, bottom - top
+        assert get_region(popup.hwnd, region)
+        assert not contains(region, 0, 0)
+        assert not contains(region, width - 1, height - 1)
+        assert contains(region, width // 2, 0)
+        assert contains(region, width // 2, height - 1)
+        radius = round(CORNER_RADIUS * scale)
+        assert contains(region, radius, 0)
+        return tuple(
+            contains(region, x, y) for y in range(radius) for x in range(radius)
+        )
+
+    try:
+        for theme, palette in PALETTES.items():
+            ui.preferences.theme = theme
+            ui.sync()
+            ui.show((800, 650), interactive=False)
+            outline = inspect(ui, palette)
+            for name in ("settings", "about", "licenses", "windows_proxy"):
+                ui.open_panel(name)
+                assert inspect(ui.detail, palette) == outline
+            ui.destroy_detail()
+    finally:
+        ui.close()
+        geometry.delete_object(region)
+        root.destroy()
+        ctk.set_widget_scaling(previous_scale)
+
+
+@windows
+@pytest.mark.parametrize("scale", [1.25, 1.5, 2])
+def test_exit_accepts_native_hit_after_rescale_and_scroll(monkeypatch, scale):
+    ctk = pytest.importorskip("customtkinter")
+    from customtkinter.windows.widgets.scaling import ScalingTracker
+
+    from proxy_toggle.ui import popup
+    from proxy_toggle.ui.session import GuiPreferences
+    from proxy_toggle.ui.windows import HiddenRoot
+    from proxy_toggle.windows import geometry
+
+    window_at = geometry.bind(geometry.user, "WindowFromPoint", w.HWND, w.POINT)
+    get_region = geometry.bind(geometry.user, "GetWindowRgn", ct.c_int, w.HWND, w.HRGN)
+    region_box = geometry.bind(
+        geometry.gdi, "GetRgnBox", ct.c_int, w.HRGN, ct.POINTER(w.RECT)
+    )
+    root = HiddenRoot()
+    root.withdraw()
+    ui = popup.TrayPopup(
+        root, GuiPreferences(theme="dark"), PreviewServices(), Mock(), preview=True
+    )
+    initial_scale = ScalingTracker.widget_scaling
+    region = geometry.create_round_region(0, 0, 1, 1, 1, 1)
+    _, area = geometry.monitor_work_area((0, 0))
+    anchor = (area.left + 500, area.top + 200)
+    short_area = w.RECT(area.left, area.top, area.right, area.top + 210)
+    monkeypatch.setattr(popup, "foreground_window", lambda: ui.hwnd)
+
+    def assert_exit_is_clickable():
+        ui.canvas.yview_moveto(1)
+        root.update_idletasks()
+        exit_button = ui.actions["exit"]
+        x = exit_button.winfo_rootx() + exit_button.winfo_width() // 2
+        y = exit_button.winfo_rooty() + exit_button.winfo_height() // 2
+        assert geometry.get_ancestor(window_at(w.POINT(x, y)), 2) == ui.hwnd
+        hit = ui.host.winfo_containing(x, y)
+        assert hit is exit_button or hit.master is exit_button
+        left, top, right, bottom = geometry.bounds(ui.hwnd)
+        assert bottom - top == ui.host.winfo_height() == 210
+        assert ui.canvas.winfo_height() + 2 * ui.card.viewport.winfo_y() == 210
+        assert get_region(ui.hwnd, region)
+        rect = w.RECT()
+        assert region_box(region, ct.byref(rect))
+        assert (rect.left, rect.top, rect.right, rect.bottom) == (
+            0,
+            0,
+            right - left,
+            bottom - top,
+        )
+
+    try:
+        ui.show(anchor, interactive=False)
+        root.update()
+        ctk.set_widget_scaling(scale / ScalingTracker.get_window_dpi_scaling(ui.host))
+        ui.change_theme("light")
+        ui.close_panel()
+        ui.hide()
+        monkeypatch.setattr(popup, "monitor_work_area", lambda _: (None, short_area))
+        ui.show(anchor, interactive=False)
+        root.update()
+        assert_exit_is_clickable()
+        root.after(200, root.quit)
+        root.mainloop()
+        assert_exit_is_clickable()
+    finally:
+        ui.close()
+        geometry.delete_object(region)
+        root.destroy()
+        ctk.set_widget_scaling(initial_scale)
+
+
 def test_preview_reachability_resets_with_proxy_state():
     services = PreviewServices()
     assert services.connection().icon == "unchecked"
@@ -235,20 +368,26 @@ def test_tk_components_focus_drag_overflow_and_tray_reentry(monkeypatch, caplog)
             root.update()
             left, top, right, bottom = bounds(ui.hwnd)
             assert (right - left, bottom - top) == (
-                ui.panel.winfo_reqwidth(),
-                ui.panel.winfo_reqheight(),
+                ui.panel.winfo_reqwidth() + 2 * ui.card.viewport.winfo_x(),
+                ui.panel.winfo_reqheight() + 2 * ui.card.viewport.winfo_y(),
             )
             hit = ui.host.winfo_containing(
                 ui.panel.winfo_rootx() + ui.panel.winfo_width() * 2 // 3,
                 ui.panel.winfo_rooty() + 8,
             )
             assert hit is ui.header or hit.master is ui.header
-            cursor = Mock(side_effect=[(left + 100, top + 10), (left + 115, top + 25)])
-            monkeypatch.setattr(drag, "cursor_position", cursor)
-            hit.event_generate("<ButtonPress-1>", x=5, y=5)
-            hit.event_generate("<B1-Motion>", x=20, y=20)
-            hit.event_generate("<ButtonRelease-1>", x=20, y=20)
-            assert bounds(ui.hwnd)[:2] == [left + 15, top + 15]
+            top_band = ui.host.winfo_containing((left + right) // 2, top + 4)
+            assert top_band.master is ui.card
+            for surface in (hit, top_band):
+                left, top, _, _ = bounds(ui.hwnd)
+                cursor = Mock(
+                    side_effect=[(left + 100, top + 4), (left + 115, top + 19)]
+                )
+                monkeypatch.setattr(drag, "cursor_position", cursor)
+                surface.event_generate("<ButtonPress-1>", x=5, y=4)
+                surface.event_generate("<B1-Motion>", x=20, y=19)
+                surface.event_generate("<ButtonRelease-1>", x=20, y=19)
+                assert bounds(ui.hwnd)[:2] == [left + 15, top + 15]
 
             assert "authentication" not in ui.actions
             assert ui.status.cget("text") == "Proxy enabled"

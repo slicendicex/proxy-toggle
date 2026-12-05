@@ -10,11 +10,12 @@ from proxy_toggle.ui.design import (
     APP_VERSION,
     ASSETS,
     FONT,
+    INSET,
     INTERVALS,
     PALETTES,
 )
 from proxy_toggle.ui.drag import WindowDrag
-from proxy_toggle.ui.windows import FramelessWindow, ImageLabel, MenuButton
+from proxy_toggle.ui.windows import FramelessWindow, ImageLabel, MenuButton, PopupCard
 from proxy_toggle.windows.geometry import (
     bounds,
     check,
@@ -35,24 +36,11 @@ class Panel:
         self.host.withdraw()
         self.host.overrideredirect(True)
         self.host.title(title)
-        self.host.configure(fg_color=self.palette["bg"])
-        self.canvas = tk.Canvas(
-            self.host, background=self.palette["bg"], highlightthickness=0
-        )
-        self.canvas.pack(side="left", fill="both", expand=True)
-        self.scroll = ctk.CTkScrollbar(self.host, command=self.canvas.yview)
-        self.canvas.configure(yscrollcommand=self.scroll.set)
-        self.frame = ctk.CTkFrame(
-            self.canvas,
-            width=width,
-            fg_color=self.palette["bg"],
-            border_width=1,
-            border_color=self.palette["border"],
-        )
-        ctk.CTkFrame(self.frame, width=width, height=1, fg_color="transparent").pack(
-            side="bottom"
-        )
-        self.canvas.create_window(0, 0, window=self.frame, anchor="nw")
+        self.card = PopupCard(self.host, width, self.palette)
+        self.canvas, self.frame = self.card.canvas, self.card.content
+        ctk.CTkFrame(
+            self.frame, width=width - 2 * INSET, height=1, fg_color="transparent"
+        ).pack(side="bottom")
         self.controls = []
         self.index = -1
         self.fit_job = None
@@ -168,23 +156,17 @@ class Panel:
     def fit(self, rect, area):
         if not self.host.winfo_exists():
             return
-        self.host.update_idletasks()
-        width, height = self.frame.winfo_reqwidth(), self.frame.winfo_reqheight()
-        self.canvas.configure(scrollregion=(0, 0, width, height))
-        viewport = min(height, max(1, area.bottom - area.top - 12))
-        if height > viewport:
-            self.scroll.pack(side="right", fill="y")
-            width += self.scroll.winfo_reqwidth()
-        else:
-            self.scroll.pack_forget()
+        width, viewport = self.card.measure(
+            area.right - area.left, max(1, area.bottom - area.top - 12)
+        )
         left, top, right, bottom = rect
         if self.drag_position is not None:
             x, y = self.drag_position
         else:
             x, y = (left + right - width) // 2, (top + bottom - viewport) // 2
-        width = min(width, area.right - area.left)
         x, y = clamp(area, x, y, width, viewport)
         self.place(x, y, width, viewport)
+        self.card.resize(width, viewport)
         self.fitted_dpi = get_dpi(self.hwnd)
 
     def wheel(self, event):
@@ -228,7 +210,7 @@ class Panel:
 
     def text(self, text, **options):
         widget = self.label(text, **options)
-        widget.pack(fill="x", padx=15, pady=2)
+        widget.pack(fill="x", pady=2)
         return widget
 
     def heading(self, text, icon=None):
@@ -239,17 +221,17 @@ class Panel:
                 compound="left",
                 text="  " + text,
             )
-        widget.pack(fill="x", padx=15, pady=(12, 6))
+        widget.pack(fill="x", pady=(0, 6))
         self.drag.bind(widget)
 
     def rule(self):
         rule = tk.Frame(self.frame, background=self.palette["border"], height=1)
-        rule.pack(fill="x", padx=15, pady=8)
+        rule.pack(fill="x", pady=8)
         return rule
 
     def row(self):
         row = ctk.CTkFrame(self.frame, fg_color="transparent")
-        row.pack(fill="x", padx=15, pady=3)
+        row.pack(fill="x", pady=3)
         return row
 
     def button(
@@ -289,7 +271,7 @@ class Panel:
         tk.Misc.bind(button, "<space>", lambda _: button.invoke())
         self.controls.append(button)
         if parent is None:
-            button.pack(fill="x", padx=15, pady=3)
+            button.pack(fill="x", pady=3)
         return button
 
     def switch(self, parent, selected, on_change, *, enabled=True):
@@ -340,7 +322,7 @@ def populate(panel, name, ui):
     elif name == "licenses":
         panel.heading("Third-party licenses")
         notices = ctk.CTkTextbox(panel.frame, width=300, height=240, wrap="word")
-        notices.pack(padx=12, pady=8, fill="x")
+        notices.pack(pady=8, fill="x")
         notices.insert(
             "1.0", (ASSETS / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8")
         )
@@ -409,7 +391,7 @@ def settings(panel, ui):
             return
         # A child frame stays in Tk's event loop, unlike Windows' modal tk_popup.
         choices = ctk.CTkFrame(panel.frame, fg_color=panel.palette["emphasis"])
-        choices.pack(after=row, fill="x", padx=15, pady=2)
+        choices.pack(after=row, fill="x", pady=2)
         panel.choices = choices
         insert_at = panel.controls.index(selector) + 1
         for value in INTERVALS:
@@ -481,7 +463,7 @@ def preference_feedback(panel, ui, separator):
             return
         panel.preference_message.configure(text=message)
         if message:
-            row.pack(before=separator, fill="x", padx=15, pady=3)
+            row.pack(before=separator, fill="x", pady=3)
             panel.preference_message.pack(anchor="w")
             retry.configure(state="normal")
             retry.pack(anchor="w", pady=(4, 0))
@@ -531,7 +513,7 @@ def startup_controls(panel, row, registration):
         ):
             remove.configure(state="normal" if inactive else "disabled")
             if inactive:
-                remove.pack(fill="x", padx=15, pady=3)
+                remove.pack(fill="x", pady=3)
             else:
                 remove.pack_forget()
 
@@ -576,7 +558,7 @@ def about(panel, ui):
             except OSError:
                 feedback.configure(text="Could not open the browser.")
         if feedback.cget("text"):
-            feedback.pack(padx=15, pady=2, before=separator)
+            feedback.pack(pady=2, before=separator)
 
     for label, icon, url in (
         ("Source code", "globe", repository),
