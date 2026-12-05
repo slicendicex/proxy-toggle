@@ -4,16 +4,17 @@
 
 A lightweight, portable Windows tray utility for enabling or disabling your existing manual system proxy and checking whether the proxy server responds.
 
-[![Version](https://img.shields.io/badge/version-0.9.1-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.9.1-blue)](https://github.com/slicendicex/proxy-toggle/releases/tag/v0.9.1)
 ![Status](https://img.shields.io/badge/status-public%20beta-orange)
 ![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D4)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-**[Releases](https://github.com/slicendicex/proxy-toggle/releases)** · [Report an issue](https://github.com/slicendicex/proxy-toggle/issues)
+**[v0.9.1 release notes](https://github.com/slicendicex/proxy-toggle/releases/tag/v0.9.1)** · [All releases](https://github.com/slicendicex/proxy-toggle/releases) · [Report an issue](https://github.com/slicendicex/proxy-toggle/issues)
 
-[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows-v0.9.0-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/slicendicex/proxy-toggle/releases/download/v0.9.0/ProxyToggle.exe)
+[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows-v0.9.1-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/slicendicex/proxy-toggle/releases/download/v0.9.1/ProxyToggle.exe)
 
-[SHA-256](https://github.com/slicendicex/proxy-toggle/releases/download/v0.9.0/ProxyToggle.exe.sha256)
+[SHA-256](https://github.com/slicendicex/proxy-toggle/releases/download/v0.9.1/ProxyToggle.exe.sha256)
+
 ## Features
 
 - **Quick proxy toggle** — enable or disable the Windows manual proxy from the system tray.
@@ -47,7 +48,7 @@ Both dark and light themes use the same rectangular popup layout. The screenshot
 
 ## Getting started
 
-1. Download `ProxyToggle.exe` from [GitHub Releases](https://github.com/slicendicex/proxy-toggle/releases).
+1. Download [`ProxyToggle.exe` for v0.9.1](https://github.com/slicendicex/proxy-toggle/releases/download/v0.9.1/ProxyToggle.exe).
 2. Save the executable in a permanent folder and run it.
 3. Find the ProxyToggle icon in the Windows notification area (it may be in the overflow menu).
 4. Left-click or right-click the icon to open the menu, then select **Enable proxy** or **Disable proxy**.
