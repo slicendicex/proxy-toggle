@@ -14,7 +14,7 @@ windows = pytest.mark.skipif(sys.platform != "win32", reason="requires native Wi
 
 
 @windows
-@pytest.mark.parametrize("stage", ["initial", "fit", "refit"])
+@pytest.mark.parametrize("stage", ["show", "refit"])
 def test_popup_recovers_after_positioning_failure(monkeypatch, stage):
     pytest.importorskip("customtkinter")
     from proxy_toggle.ui import popup
@@ -31,16 +31,10 @@ def test_popup_recovers_after_positioning_failure(monkeypatch, stage):
     if stage == "refit":
         ui.tray_click(anchor, interactive=False)
         ui.cancel_refit()
-    failure_call = 2 if stage == "fit" else 1
-    attempts = 0
-
-    def fail_once(*args):
-        nonlocal attempts
-        attempts += 1
-        return 0 if attempts == failure_call else operation(*args)
+    fail = Mock(return_value=0)
 
     try:
-        monkeypatch.setattr(popup, "set_pos", fail_once)
+        monkeypatch.setattr(popup, "set_pos", fail)
         with pytest.raises(RuntimeError, match="SetWindowPos"):
             if stage == "refit":
                 ui.refit()
@@ -49,6 +43,7 @@ def test_popup_recovers_after_positioning_failure(monkeypatch, stage):
         assert not ui.popup_open and ui.placement is None
         assert ui.focus_job is None and ui.fit_job is None
         assert ui.host.state() == "withdrawn"
+        monkeypatch.setattr(popup, "set_pos", operation)
         ui.refresh_layout()
         ui.tray_click(anchor, interactive=False)
         assert ui.popup_open and ui.host.state() != "withdrawn"
@@ -59,19 +54,52 @@ def test_popup_recovers_after_positioning_failure(monkeypatch, stage):
 
 @windows
 @pytest.mark.parametrize("scale", [1, 1.25, 1.5, 2])
-def test_popup_cards_share_a_solid_rectangular_surface(scale):
+def test_popup_cards_share_a_solid_rectangular_surface(monkeypatch, scale):
     ctk = pytest.importorskip("customtkinter")
     from customtkinter.windows.widgets.scaling import ScalingTracker
 
+    from proxy_toggle.ui import windows as ui_windows
     from proxy_toggle.ui.design import INSET
     from proxy_toggle.ui.popup import TrayPopup
     from proxy_toggle.ui.session import GuiPreferences
-    from proxy_toggle.ui.windows import HiddenRoot
+    from proxy_toggle.ui.windows import FramelessWindow, HiddenRoot
     from proxy_toggle.windows import geometry
 
     get_region_box = geometry.bind(
         geometry.user, "GetWindowRgnBox", ct.c_int, w.HWND, ct.POINTER(w.RECT)
     )
+    visible = geometry.bind(geometry.user, "IsWindowVisible", w.BOOL, w.HWND)
+    get_dwm_attribute = geometry.bind(
+        geometry.dwm,
+        "DwmGetWindowAttribute",
+        ct.c_long,
+        w.HWND,
+        w.DWORD,
+        ct.c_void_p,
+        w.DWORD,
+    )
+    reveal = FramelessWindow.deiconify
+    repaint = ui_windows.repaint_window
+    prepared_bounds = {}
+    outgoing = None
+
+    def check_reveal(host):
+        hwnd = geometry.get_ancestor(host.winfo_id(), 2)
+        assert not visible(hwnd)
+        prepared_bounds[hwnd] = geometry.bounds(hwnd)
+        return reveal(host)
+
+    monkeypatch.setattr(FramelessWindow, "deiconify", check_reveal)
+
+    def check_repaint(hwnd):
+        cloaked = w.DWORD()
+        assert get_dwm_attribute(hwnd, 14, ct.byref(cloaked), ct.sizeof(cloaked)) == 0
+        assert cloaked.value & 1
+        if outgoing:
+            assert visible(outgoing)
+        repaint(hwnd)
+
+    monkeypatch.setattr(ui_windows, "repaint_window", check_repaint)
     root = HiddenRoot()
     root.withdraw()
     previous_scale = ScalingTracker.widget_scaling
@@ -80,6 +108,8 @@ def test_popup_cards_share_a_solid_rectangular_surface(scale):
 
     def inspect(popup, palette):
         root.update()
+        assert visible(popup.hwnd)
+        assert geometry.bounds(popup.hwnd) == prepared_bounds[popup.hwnd]
         card = popup.card
         background = palette["bg"]
         assert not popup.host.wm_attributes("-transparentcolor")
@@ -98,10 +128,17 @@ def test_popup_cards_share_a_solid_rectangular_surface(scale):
             ui.sync()
             ui.show((800, 650), interactive=False)
             inspect(ui, palette)
+            outgoing = ui.hwnd
             for name in ("settings", "about", "licenses", "windows_proxy"):
                 ui.open_panel(name)
                 inspect(ui.detail, palette)
-            ui.destroy_detail()
+                assert not visible(outgoing)
+                outgoing = ui.detail.hwnd
+            ui.close_panel()
+            inspect(ui, palette)
+            assert not visible(outgoing)
+            outgoing = None
+            ui.hide()
     finally:
         ui.close()
         root.destroy()
@@ -151,7 +188,9 @@ def test_exit_accepts_native_hit_after_rescale_and_scroll(monkeypatch, scale):
         ui.change_theme("light")
         ui.close_panel()
         ui.hide()
-        monkeypatch.setattr(popup, "monitor_work_area", lambda _: (None, short_area))
+        monkeypatch.setattr(
+            popup, "monitor_work_area", lambda _: (w.POINT(*anchor), short_area)
+        )
         ui.show(anchor, interactive=False)
         root.update()
         assert_exit_is_clickable()
@@ -162,6 +201,113 @@ def test_exit_accepts_native_hit_after_rescale_and_scroll(monkeypatch, scale):
         ui.close()
         root.destroy()
         ctk.set_widget_scaling(initial_scale)
+
+
+@windows
+@pytest.mark.parametrize("failed_cloak", [True, False])
+def test_popup_navigation_survives_dwm_failure(monkeypatch, failed_cloak):
+    pytest.importorskip("customtkinter")
+    from proxy_toggle.ui import windows as ui_windows
+    from proxy_toggle.ui.popup import TrayPopup
+    from proxy_toggle.ui.session import GuiPreferences
+    from proxy_toggle.windows import geometry
+
+    get_dwm = geometry.bind(
+        geometry.dwm,
+        "DwmGetWindowAttribute",
+        ct.c_long,
+        w.HWND,
+        w.DWORD,
+        ct.c_void_p,
+        w.DWORD,
+    )
+    visible = geometry.bind(geometry.user, "IsWindowVisible", w.BOOL, w.HWND)
+    cloak = ui_windows.cloak_window
+    failure = Mock()
+
+    def fail(hwnd, cloaked):
+        if cloaked is failed_cloak:
+            failure(cloaked)
+            raise OSError("DwmSetWindowAttribute failed (HRESULT 0x80070057).")
+        cloak(hwnd, cloaked)
+
+    def assert_visible(hwnd):
+        value = w.DWORD()
+        assert visible(hwnd)
+        assert get_dwm(hwnd, 14, ct.byref(value), ct.sizeof(value)) == 0
+        assert value.value == 0
+
+    root = ui_windows.HiddenRoot()
+    root.withdraw()
+    ui = TrayPopup(root, GuiPreferences(), PreviewServices(), Mock(), preview=True)
+    try:
+        monkeypatch.setattr(ui_windows, "cloak_window", fail)
+        ui.show((800, 650), interactive=True)
+        assert_visible(ui.hwnd)
+        failure.assert_called_once_with(failed_cloak)
+        monkeypatch.setattr(ui_windows, "cloak_window", cloak)
+        ui.open_panel("settings")
+        settings_hwnd = ui.detail.hwnd
+        assert_visible(settings_hwnd)
+        # Exercise failure independently on the reused main window.
+        ui.host._use_cloak = True
+        failure.reset_mock()
+        monkeypatch.setattr(ui_windows, "cloak_window", fail)
+        if not failed_cloak:
+            with monkeypatch.context() as patch:
+                patch.setattr(
+                    ui.host,
+                    "_replace_cloaked_wrapper",
+                    Mock(side_effect=OSError("Recovery unavailable")),
+                )
+                with pytest.raises(OSError, match="Recovery unavailable"):
+                    ui.close_panel()
+            assert ui.panel_name == "settings"
+            assert_visible(settings_hwnd)
+        ui.close_panel()
+        assert_visible(ui.hwnd)
+        assert ui.detail is None and not visible(settings_hwnd)
+        failure.assert_called_once_with(failed_cloak)
+    finally:
+        ui.close()
+        root.destroy()
+
+
+@windows
+def test_queued_navigation_cannot_interrupt_active_paint(monkeypatch):
+    pytest.importorskip("customtkinter")
+    from proxy_toggle.ui import windows as ui_windows
+    from proxy_toggle.ui.popup import TrayPopup
+    from proxy_toggle.ui.session import GuiPreferences
+
+    root = ui_windows.HiddenRoot()
+    root.withdraw()
+    ui = TrayPopup(root, GuiPreferences(), PreviewServices(), Mock(), preview=True)
+    repaint = ui_windows.repaint_window
+    attempted = Mock()
+
+    def open_about(_):
+        attempted()
+        ui.open_panel("about")
+
+    def queue_navigation(hwnd):
+        ui.host.event_generate("<<OpenAbout>>", when="tail")
+        repaint(hwnd)
+
+    try:
+        ui.show((800, 650), interactive=True)
+        root.update()
+        ui.host.bind("<<OpenAbout>>", open_about)
+        monkeypatch.setattr(ui_windows, "repaint_window", queue_navigation)
+        ui.open_panel("settings")
+        attempted.assert_called_once()
+        assert ui.panel_name == "settings" and not ui.presenting
+        monkeypatch.setattr(ui_windows, "repaint_window", repaint)
+        ui.open_panel("about")
+        assert ui.panel_name == "about"
+    finally:
+        ui.close()
+        root.destroy()
 
 
 def test_preview_reachability_resets_with_proxy_state():
@@ -444,10 +590,11 @@ def test_tk_components_focus_drag_overflow_and_tray_reentry(monkeypatch, caplog)
             assert not ui.popup_open
             short_area = w.RECT(area.left, area.top, area.right, area.top + 210)
             monkeypatch.setattr(
-                popup, "monitor_work_area", lambda _: (None, short_area)
+                popup, "monitor_work_area", lambda _: (w.POINT(*anchor), short_area)
             )
             ui.show(anchor, interactive=False)
-            root.update_idletasks()
+            assert bounds(ui.hwnd)[3] - bounds(ui.hwnd)[1] == 210
+            root.update()
             assert ui.canvas.yview()[1] < 1
             ui.main_index = -1
             ui.focus_main(-1)

@@ -63,8 +63,7 @@ class Panel:
     def hwnd(self):
         return get_ancestor(self.host.winfo_id(), 2)
 
-    def show(self, rect, interactive):
-        self.host.update_idletasks()
+    def show(self, rect, interactive, *, outgoing=None):
         left, top, right, bottom = rect
         point = self.drag_position or (
             left + (right - left) // 2,
@@ -72,22 +71,22 @@ class Panel:
         )
         _, area = monitor_work_area(point)
         self.placement = (rect, area)
-        self.host.deiconify()
-        # Move before measuring so CustomTkinter can track the target monitor.
-        self.place(area.left, area.top, 0, 0, flags=0x0011)
         self.fit(rect, area)
-        self.cancel_refit()
-        self.fit_job = self.host.after(160, lambda: self.refit(rect, area))
+        self.host.reveal(outgoing, prepare=self.focus_first if interactive else None)
         if interactive:
             foreground(self.hwnd)
-            self.focus_step(1)
+            if self.index >= 0:
+                self.controls[self.index].focus_set()
+
+    def focus_first(self):
+        self.focus_step(1)
 
     def refit(self, rect, area):
         self.fit_job = None
         self.fit(rect, area)
 
     def content_resized(self, _event):
-        if self.fit_job is None and hasattr(self, "placement"):
+        if self.fit_job is None and self.host.state() == "normal":
             self.fit_job = self.host.after(0, lambda: self.refit(*self.placement))
 
     def refresh_layout(self):
@@ -128,6 +127,8 @@ class Panel:
             self.fit_job = self.host.after(160, lambda: self.refit(*self.placement))
 
     def escape(self, _event):
+        if self.ui.presenting:
+            return "break"
         if self.choices:
             self.close_choices()
         else:
@@ -150,12 +151,10 @@ class Panel:
         self.choices = None
         self.fit(*self.placement)
 
-    def place(self, x, y, width, height, flags=0x0010):
-        check(set_pos(self.hwnd, -1, x, y, width, height, flags), "SetWindowPos")
-
     def fit(self, rect, area):
         if not self.host.winfo_exists():
             return
+        self.host.sync_monitor_scaling(area)
         width, viewport = self.card.measure(
             area.right - area.left, max(1, area.bottom - area.top - 12)
         )
@@ -165,8 +164,8 @@ class Panel:
         else:
             x, y = (left + right - width) // 2, (top + bottom - viewport) // 2
         x, y = clamp(area, x, y, width, viewport)
-        self.place(x, y, width, viewport)
         self.card.resize(width, viewport)
+        check(set_pos(self.hwnd, -1, x, y, width, viewport, 0x0010), "SetWindowPos")
         self.fitted_dpi = get_dpi(self.hwnd)
 
     def wheel(self, event):

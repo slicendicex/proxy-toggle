@@ -38,6 +38,21 @@ foreground = bind(user, "SetForegroundWindow", w.BOOL, w.HWND)
 foreground_window = bind(user, "GetForegroundWindow", w.HWND)
 set_dpi_context = bind(user, "SetProcessDpiAwarenessContext", w.BOOL, w.HANDLE)
 get_dpi = bind(user, "GetDpiForWindow", w.UINT, w.HWND)
+redraw = bind(user, "RedrawWindow", w.BOOL, w.HWND, ct.c_void_p, w.HRGN, w.UINT)
+dwm = ct.WinDLL("dwmapi")
+set_dwm_attribute = bind(
+    dwm, "DwmSetWindowAttribute", ct.c_long, w.HWND, w.DWORD, ct.c_void_p, w.DWORD
+)
+shcore = ct.WinDLL("shcore")
+get_monitor_dpi = bind(
+    shcore,
+    "GetDpiForMonitor",
+    ct.c_long,
+    w.HANDLE,
+    ct.c_int,
+    ct.POINTER(w.UINT),
+    ct.POINTER(w.UINT),
+)
 
 
 def bounds(hwnd):
@@ -58,18 +73,37 @@ def monitor_work_area(anchor):
     return point, info.work
 
 
-def position(hwnd, anchor):
-    point, area = monitor_work_area(anchor)
-    left, top, right, bottom = bounds(hwnd)
-    width, height = right - left, bottom - top
-    if anchor is None:
+def monitor_scale(x, y):
+    monitor = monitor_from_point(w.POINT(x, y), 2)
+    dpi_x, dpi_y = w.UINT(), w.UINT()
+    result = get_monitor_dpi(monitor, 0, ct.byref(dpi_x), ct.byref(dpi_y))
+    if result:
+        raise OSError(f"GetDpiForMonitor failed (HRESULT 0x{result & 0xFFFFFFFF:08X}).")
+    return (dpi_x.value + dpi_y.value) / 192
+
+
+def cloak_window(hwnd, cloaked):
+    value = w.BOOL(cloaked)
+    result = set_dwm_attribute(hwnd, 13, ct.byref(value), ct.sizeof(value))
+    if result:
+        raise OSError(
+            f"DwmSetWindowAttribute failed (HRESULT 0x{result & 0xFFFFFFFF:08X})."
+        )
+
+
+def repaint_window(hwnd):
+    # Invalidate and synchronously send paint messages to the child HWNDs too.
+    check(redraw(hwnd, None, None, 0x0001 | 0x0080 | 0x0100), "RedrawWindow")
+
+
+def popup_origin(point, area, width, height, *, anchored):
+    if not anchored:
         x, y = area.left + 24, area.top + 24
         if x <= point.x < x + width and y <= point.y < y + height:
             x, y = area.right - width - 24, area.bottom - height - 24
     else:
         x, y = point.x - width + 10, point.y - height - 8
-    x, y = clamp(area, x, y, width, height)
-    check(set_pos(hwnd, w.HWND(-1), x, y, 0, 0, 0x0001 | 0x0010), "SetWindowPos")
+    return clamp(area, x, y, width, height)
 
 
 def clamp(area, x, y, width, height):

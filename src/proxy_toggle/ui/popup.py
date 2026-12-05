@@ -38,7 +38,7 @@ from proxy_toggle.windows.geometry import (
     get_ancestor,
     get_dpi,
     monitor_work_area,
-    position,
+    popup_origin,
     set_pos,
 )
 
@@ -55,7 +55,7 @@ class TrayPopup:
         self.startup = startup
         self.preference_message = ""
         self.saved_auto_checks = preferences.auto_checks
-        self.action = action
+        self._action = action
         self.detail = None
         self.panel_name = None
         self.popup_open = False
@@ -183,6 +183,16 @@ class TrayPopup:
     def hwnd(self):
         return get_ancestor(self.host.winfo_id(), 2)
 
+    @property
+    def presenting(self):
+        return self.host.presenting or (
+            self.detail is not None and self.detail.host.presenting
+        )
+
+    def action(self, *args):
+        if not self.presenting:
+            self._action(*args)
+
     def sync(self):
         theme = self.preferences.theme
         ctk.set_appearance_mode(theme)
@@ -270,7 +280,7 @@ class TrayPopup:
             self.canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
 
     def content_resized(self, _event):
-        if self.popup_open and self.fit_job is None:
+        if self.popup_open and self.host.state() == "normal" and self.fit_job is None:
             self.fit_job = self.root.after(0, self.refit)
 
     @contextmanager
@@ -288,18 +298,22 @@ class TrayPopup:
         anchor, keep_position = self.placement
         left, top, _, _ = bounds(self.hwnd)
         point = (left, top) if keep_position else anchor
-        _, area = monitor_work_area(point)
+        cursor, area = monitor_work_area(point)
         self.fitted_area = (area.left, area.top, area.right, area.bottom)
+        self.host.sync_monitor_scaling(area)
         width, viewport = self.card.measure(
             area.right - area.left, area.bottom - area.top
         )
-        left, top = clamp(area, left, top, width, viewport)
+        if keep_position:
+            left, top = clamp(area, left, top, width, viewport)
+        else:
+            left, top = popup_origin(
+                cursor, area, width, viewport, anchored=anchor is not None
+            )
+        self.card.resize(width, viewport)
         check(
             set_pos(self.hwnd, -1, left, top, width, viewport, 0x0010), "SetWindowPos"
         )
-        self.card.resize(width, viewport)
-        if not keep_position:
-            position(self.hwnd, anchor)
         self.fitted_dpi = get_dpi(self.hwnd)
 
     def refresh_layout(self):
@@ -339,7 +353,7 @@ class TrayPopup:
             self.cancel_refit()
             self.fit_job = self.root.after(160, self.refit)
 
-    def show(self, anchor, interactive, *, keep_position=False):
+    def show(self, anchor, interactive, *, keep_position=False, outgoing=None):
         self.interactive = interactive
         if self.detail:
             foreground(self.detail.hwnd)
@@ -349,19 +363,10 @@ class TrayPopup:
         self.popup_open = True
         self.placement = (anchor, keep_position)
         with self.positioning():
-            self.host.deiconify()
-            if anchor is not None and not keep_position:
-                # Move first so CustomTkinter can observe the target monitor's DPI.
-                _, area = monitor_work_area(anchor)
-                check(
-                    set_pos(self.hwnd, -1, area.left, area.top, 0, 0, 0x0011),
-                    "SetWindowPos",
-                )
             if not keep_position:
                 self.canvas.yview_moveto(0)
             self.fit()
-            self.cancel_refit()
-            self.fit_job = self.root.after(160, self.refit)
+            self.host.reveal(outgoing)
         if interactive:
             self.focus()
 
@@ -370,15 +375,19 @@ class TrayPopup:
         self.host.focus_set()
 
     def tray_click(self, anchor, interactive):
+        if self.presenting:
+            return
         self.cancel_focus_check()
         if self.popup_open and self.detail is None:
             self.interactive = interactive
             if interactive:
                 self.focus()
             return
-        keep_position = self.popup_open or self.detail is not None
-        self.destroy_detail()
-        self.show(anchor, interactive, keep_position=keep_position)
+        if self.detail:
+            self.interactive = interactive
+            self.close_panel()
+        else:
+            self.show(anchor, interactive)
 
     def cancel_focus_check(self):
         if self.focus_job is not None:
@@ -429,19 +438,16 @@ class TrayPopup:
             previous.close()
 
     def open_panel(self, name, *, replace=False):
+        if self.presenting:
+            return
         self.cancel_focus_check()
         if self.detail and self.panel_name == name and not replace:
             if self.interactive:
                 foreground(self.detail.hwnd)
             return
-        previous_position = (
-            self.detail.drag_position if replace and self.detail else None
-        )
+        previous, previous_name = self.detail, self.panel_name
+        previous_position = previous.drag_position if replace and previous else None
         rect = bounds(self.hwnd)
-        self.destroy_detail()
-        self.popup_open = False
-        self.cancel_refit()
-        self.host.withdraw()
         titles = {
             "settings": "Settings",
             "about": "About",
@@ -449,23 +455,52 @@ class TrayPopup:
             "windows_proxy": "Windows proxy settings",
         }
         self.detail = Panel(self, titles[name], 330)
+        self.popup_open = False
+        self.cancel_refit()
         self.panel_name = name
         self.detail.drag_position = previous_position
-        populate(self.detail, name, self)
-        self.detail.show(rect, self.interactive)
+        try:
+            populate(self.detail, name, self)
+            self.detail.show(
+                rect,
+                self.interactive,
+                outgoing=previous.host if previous else self.host,
+            )
+        except RuntimeError, OSError, tk.TclError:
+            self.detail.close()
+            self.detail, self.panel_name = previous, previous_name
+            self.popup_open = previous is None and self.host.state() == "normal"
+            raise
+        if previous:
+            previous.close()
         if name == "settings" and self.startup:
             self.detail.host.bind(
                 "<FocusIn>", lambda _: self.refresh_startup(), add=True
             )
 
     def close_panel(self):
+        if self.presenting or self.detail is None:
+            return
         self.cancel_focus_check()
-        self.destroy_detail()
-        self.sync_status()
-        self.show(None, self.interactive, keep_position=True)
+        previous, previous_name, self.detail = self.detail, self.panel_name, None
+        self.panel_name = None
+        try:
+            self.sync_status()
+            self.show(
+                None,
+                self.interactive,
+                keep_position=True,
+                outgoing=previous.host,
+            )
+        except RuntimeError, OSError, tk.TclError:
+            self.detail, self.panel_name = previous, previous_name
+            if self.interactive:
+                foreground(previous.hwnd)
+            raise
+        previous.close()
 
     def change_theme(self, theme):
-        if self.preferences.theme == theme:
+        if self.presenting or self.preferences.theme == theme:
             return
         self.preferences.theme = theme
         self.save_preferences()
@@ -520,6 +555,8 @@ class TrayPopup:
             self.schedule_checks()
 
     def hide(self):
+        if self.presenting:
+            return
         self.cancel_focus_check()
         self.cancel_refit()
         self.popup_open = False
