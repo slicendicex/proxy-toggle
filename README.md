@@ -4,7 +4,7 @@
 
 A lightweight, portable Windows tray utility for enabling or disabling your existing manual system proxy and checking whether the proxy server responds.
 
-[![Version](https://img.shields.io/badge/version-0.9.0-blue)](https://github.com/slicendicex/proxy-toggle/releases)
+[![Version](https://img.shields.io/badge/version-0.9.1-blue)](CHANGELOG.md)
 ![Status](https://img.shields.io/badge/status-public%20beta-orange)
 ![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D4)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
@@ -35,16 +35,14 @@ A lightweight, portable Windows tray utility for enabling or disabling your exis
     <tr>
       <td align="center" valign="top"><img src="docs/screenshots/main-menu-dark.png" alt="ProxyToggle dark tray menu with proxy enabled and reachable" width="273"></td>
       <td align="center" valign="top"><img src="docs/screenshots/settings-dark.png" alt="ProxyToggle appearance, diagnostics and startup settings" width="273"></td>
-      <td align="center" valign="top"><img src="docs/screenshots/about-dark.png" alt="ProxyToggle About dialog showing version 0.9.0, platform, license and project links" width="273"></td>
+      <td align="center" valign="top"><img src="docs/screenshots/about-dark.png" alt="ProxyToggle About dialog showing version 0.9.1, platform, license and project links" width="273"></td>
     </tr>
   </tbody>
 </table>
 
-Both dark and light themes are built in. The screenshots above show the dark theme.
+Both dark and light themes use the same rectangular popup layout. The screenshots show the dark theme in v0.9.1.
 
 ## Getting started
-
-The download instructions apply once the Public Beta is available on GitHub Releases.
 
 1. Download `ProxyToggle.exe` from [GitHub Releases](https://github.com/slicendicex/proxy-toggle/releases).
 2. Save the executable in a permanent folder and run it.
@@ -100,7 +98,7 @@ ProxyToggle is not a VPN, a local proxy gateway or a centralized authentication 
 
 ## Public Beta limitations
 
-Version 0.9.0 is the first public beta. The executable is unsigned, so Windows may show a security warning. Verification on clean Windows without an installed Python runtime, startup after Windows sign-in, physical mixed-DPI displays and long-running memory stability remains pending.
+The executable is unsigned, so Windows may show a security warning. Verification on clean Windows without an installed Python runtime, startup after Windows sign-in, physical mixed-DPI displays and long-running memory stability remains pending.
 
 Feedback and reproducible bug reports are welcome via [GitHub Issues](https://github.com/slicendicex/proxy-toggle/issues). When reporting a problem, include the Windows version, ProxyToggle version and steps to reproduce it. Do not include proxy credentials or other sensitive information.
 
