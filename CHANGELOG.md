@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Prevent the Settings window from resizing and flickering when choosing a connection check interval.
+- Use distinct icons for Report an issue, Releases, and Third-party licenses in the About panel in both themes.
+
 ## v0.9.1
 
 - Use a solid rectangular surface for the tray menu and its four panels, removing uneven borders and corner artifacts in both themes.
