@@ -147,9 +147,9 @@ class Panel:
         ]
         self.index = self.controls.index(focused) if focused is not None else -1
         self.choice_buttons.clear()
+        self.choices.place_forget()
         self.choices.destroy()
         self.choices = None
-        self.fit(*self.placement)
 
     def fit(self, rect, area):
         if not self.host.winfo_exists():
@@ -243,13 +243,14 @@ class Panel:
         primary=False,
         icon=None,
         width=140,
+        height=32,
     ):
         button = MenuButton(
             parent or self.frame,
             text=text,
             command=command,
             state=state,
-            height=32,
+            height=height,
             width=width,
             font=ctk.CTkFont(FONT, 13),
             corner_radius=8,
@@ -375,36 +376,35 @@ def settings(panel, ui):
     row = panel.row()
     panel.label("Check interval", parent=row).pack(side="left")
 
-    def interval(selected):
-        preferences.interval = selected
-        ui.auto_preferences_changed()
-
     def select(value):
-        interval(value)
-        selector.configure(text=value + "  ▾")
         panel.close_choices()
+        if value != preferences.interval:
+            preferences.interval = value
+            selector.configure(text=value + "  ▾")
+            ui.auto_preferences_changed()
 
     def show_choices():
         if panel.choices:
             panel.close_choices()
             return
-        # A child frame stays in Tk's event loop, unlike Windows' modal tk_popup.
+        # Overlay the explanatory text without resizing the visible popup.
         choices = ctk.CTkFrame(panel.frame, fg_color=panel.palette["emphasis"])
-        choices.pack(after=row, fill="x", pady=2)
+        choices.grid_columnconfigure((0, 1), weight=1, uniform="interval")
         panel.choices = choices
         insert_at = panel.controls.index(selector) + 1
-        for value in INTERVALS:
+        for index, value in enumerate(INTERVALS):
             button = panel.button(
                 value,
                 lambda item=value: select(item),
                 parent=choices,
                 primary=value == preferences.interval,
+                height=26,
             )
-            button.pack(fill="x", padx=4, pady=2)
+            button.grid(row=index // 2, column=index % 2, sticky="ew", padx=4, pady=1)
             panel.choice_buttons.append(button)
         del panel.controls[-len(panel.choice_buttons) :]
         panel.controls[insert_at:insert_at] = panel.choice_buttons
-        panel.fit(*panel.placement)
+        choices.place(in_=row, rely=1, relwidth=1, y=2)
 
     selector = panel.button(
         preferences.interval + "  ▾",

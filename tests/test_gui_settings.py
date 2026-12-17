@@ -450,6 +450,66 @@ def test_scheduler_uses_one_timer_and_stops_on_proxy_off_or_close():
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows GUI bindings")
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_interval_choices_leave_settings_layout_intact(tmp_path, theme):
+    pytest.importorskip("customtkinter")
+    pytest.importorskip("PIL")
+    from proxy_toggle.ui.popup import TrayPopup
+    from proxy_toggle.ui.session import ConnectionView
+    from proxy_toggle.ui.windows import HiddenRoot
+
+    store = PreferenceStore(tmp_path / "preferences.json")
+    services = Mock()
+    services.connection.return_value = ConnectionView(True, "unchecked", "Not checked")
+    root = HiddenRoot()
+    root.withdraw()
+    popup = TrayPopup(
+        root, GuiPreferences(theme, True), services, Mock(), preview=False, store=store
+    )
+    try:
+        popup.show((490, 510), interactive=False)
+        popup.open_panel("settings")
+        root.update()
+        panel = popup.detail
+        panel.fit = Mock(wraps=panel.fit)
+        selector = panel.interval_selector
+        controls = panel.controls.copy()
+        timer = popup.check_timer
+        selector.invoke()
+        root.update()
+        assert all(button.winfo_ismapped() for button in panel.choice_buttons)
+        panel.fit.assert_not_called()
+        panel.index = panel.controls.index(selector)
+        panel.focus_step(1)
+        panel.choice_buttons[0].invoke()
+        root.update()
+        assert popup.detail is panel and panel.controls == controls
+        assert panel.controls[panel.index] is selector
+        assert selector.cget("text").startswith("30 seconds")
+        assert store.load() == GuiPreferences(theme, True, "30 seconds")
+        assert popup.check_timer and popup.check_timer != timer
+
+        timer = popup.check_timer
+        selector.invoke()
+        panel.choice_buttons[0].invoke()
+        assert popup.check_timer == timer
+        selector.invoke()
+        panel.escape(None)
+        assert panel.choices is None and popup.detail is panel
+        selector.invoke()
+        panel.automatic_switch.toggle()
+        root.update()
+        assert panel.choices is None and selector.cget("state") == "disabled"
+        assert not store.load().auto_checks and popup.check_timer is None
+        panel.fit.assert_not_called()
+    finally:
+        popup.close()
+        for job in root.tk.splitlist(root.tk.call("after", "info")):
+            root.after_cancel(job)
+        root.destroy()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows GUI bindings")
 def test_tk_settings_persist_and_reflect_startup_and_about(tmp_path):
     pytest.importorskip("customtkinter")
     pytest.importorskip("PIL")
