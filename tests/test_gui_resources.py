@@ -86,6 +86,12 @@ def test_closed_secondary_panels_release_resources_after_collection():
 
     try:
         popup.show((490, 510), interactive=False)
+        # About-only icons first populate CTk's shared PhotoImage cache on use.
+        theme = popup.preferences.theme
+        for icon in ("bug", "package", "file-text"):
+            popup.images[theme, icon].create_scaled_photo_image(
+                popup.panel._get_widget_scaling(), theme
+            )
         before_images = images()
         before_callbacks = shared_callbacks()
         for name in ("windows_proxy", "settings", "about") * 4:

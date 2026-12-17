@@ -40,7 +40,7 @@ MAIN_ROWS = (
     ("about", "About", "info"),
     ("exit", "Exit", "log-out"),
 )
-ICONS = tuple(icon for _, _, icon in MAIN_ROWS)
+ICONS = tuple(icon for _, _, icon in MAIN_ROWS) + ("bug", "package", "file-text")
 STATUS_COLORS = {
     "light": dict(
         connected="#08764c",

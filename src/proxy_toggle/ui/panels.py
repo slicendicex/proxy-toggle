@@ -561,14 +561,16 @@ def about(panel, ui):
 
     for label, icon, url in (
         ("Source code", "globe", repository),
-        ("Report an issue", "info", repository + "/issues"),
-        ("Releases", "info", repository + "/releases"),
+        ("Report an issue", "bug", repository + "/issues"),
+        ("Releases", "package", repository + "/releases"),
     ):
         panel.button(
             label,
             lambda name=label, target=url: open_link(name, target),
             icon=icon,
         )
-    panel.button("Third-party licenses", lambda: ui.open_panel("licenses"), icon="info")
+    panel.button(
+        "Third-party licenses", lambda: ui.open_panel("licenses"), icon="file-text"
+    )
     separator = panel.rule()
     panel.footer(("Close", ui.close_panel, True))

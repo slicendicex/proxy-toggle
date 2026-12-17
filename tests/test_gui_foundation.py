@@ -132,6 +132,17 @@ def test_popup_cards_share_a_solid_rectangular_surface(monkeypatch, scale):
             for name in ("settings", "about", "licenses", "windows_proxy"):
                 ui.open_panel(name)
                 inspect(ui.detail, palette)
+                if name == "about":
+                    assert [
+                        (button.cget("text"), button.cget("image"))
+                        for button in ui.detail.controls
+                        if button.cget("image") is not None
+                    ] == [
+                        ("Source code", ui.images[theme, "globe"]),
+                        ("Report an issue", ui.images[theme, "bug"]),
+                        ("Releases", ui.images[theme, "package"]),
+                        ("Third-party licenses", ui.images[theme, "file-text"]),
+                    ]
                 assert not visible(outgoing)
                 outgoing = ui.detail.hwnd
             ui.close_panel()
